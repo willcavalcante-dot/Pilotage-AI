@@ -1,0 +1,627 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<script type="application/mira-manifest+json">{"title":"Social Memory"}</script>
+<title>Social Memory</title>
+<style>
+:root{--bg:#0d0f14;--card:#171b24;--ink:#eef1f7;--muted:#98a2b5;--acc:#7cc4ff;--line:#2a3140}
+html{background:var(--bg)}*{box-sizing:border-box}body{min-height:100vh;margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,system-ui,sans-serif}
+main{max-width:640px;margin:0 auto;padding:18px 16px 48px}h1{font-size:21px;margin:0 0 2px}h2{font-size:16px;margin:0 0 8px}
+.card{background:var(--card);border-radius:14px;padding:14px;margin:14px 0}label{display:block;color:var(--muted);font-size:13px;margin:10px 0 4px}
+select,input,textarea{width:100%;background:#0b0e13;color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:10px;font:inherit}textarea{min-height:64px}
+button{background:transparent;color:var(--acc);border:1px solid var(--acc);border-radius:10px;padding:8px 12px;font:inherit;margin:6px 6px 0 0}
+button.primary{background:var(--acc);color:#05121f;font-weight:600}button.small{padding:3px 8px;font-size:13px;margin:0 0 0 6px}button.link{border:0;padding:0;margin:0;font-weight:600;color:var(--ink);text-decoration:underline}
+#status{color:var(--acc)}.muted,small{color:var(--muted)}.ok{color:#4fd69c}.bad{color:#ff7d7d}.tag{font-size:12px;border:1px solid var(--acc);color:var(--acc);border-radius:8px;padding:0 6px}
+ol{padding-left:22px;margin:8px 0}li{margin:4px 0}li.cur{color:var(--acc)}ul{padding-left:18px;margin:6px 0}#people li{list-style:none;margin:8px 0}#people{padding:0}
+.row{display:flex;gap:8px}.row input{flex:1}.row button{margin-top:0}#new-name{width:auto;display:inline-block;padding:4px 8px;margin-left:6px}
+</style></head>
+<body><main id="mira-companion-root">
+<h1>Social Memory</h1><div id="status">Iniciando…</div><div id="ai-note" class="muted"></div>
+
+<div class="card"><h2>Agora</h2><div id="now"></div>
+<button id="listen" class="primary">Ouvir conversa</button><button id="next">Outra ideia</button><button id="save-convo">Salvar conversa</button>
+<label for="ctx">Contexto do encontro</label>
+<select id="ctx"><option value="geral">Geral</option><option value="trabalho">Trabalho</option><option value="evento">Evento / networking</option><option value="festa">Festa / social</option><option value="esporte">Esporte / academia</option></select>
+<h2 style="margin-top:14px">O que estou percebendo</h2><div id="live"></div></div>
+
+<div class="card"><h2>Pessoas</h2>
+<div class="row"><input id="new-person-name" placeholder="Nome (opcional)"><button id="new-person">Pessoa nova</button></div>
+<label for="search">Buscar</label><input id="search" placeholder="Nome ou apelido">
+<ul id="people"></ul></div>
+
+<div class="card" id="editor" hidden><h2>Editar pessoa</h2>
+<label for="e-name">Nome</label><input id="e-name">
+<label for="e-aliases">Apelidos (um por linha)</label><textarea id="e-aliases"></textarea>
+<label for="e-likes">Gosta de</label><textarea id="e-likes"></textarea>
+<label for="e-dislikes">Não curte / evitar</label><textarea id="e-dislikes"></textarea>
+<label for="e-facts">Fatos (trabalho, família, planos…)</label><textarea id="e-facts"></textarea>
+<label for="e-followups">Perguntar da próxima vez</label><textarea id="e-followups"></textarea>
+<button id="e-save" class="primary">Salvar</button><button id="e-cancel">Cancelar</button><button id="e-delete">Apagar pessoa</button>
+<h2 style="margin-top:14px">Conversas</h2><ul id="e-history"></ul></div>
+
+<div class="card"><h2>Ajustes</h2>
+<label for="my-name">Seu nome (para não ser confundido com o da outra pessoa)</label><input id="my-name" autocomplete="off">
+<label for="mode">IA para ideias e resumos</label>
+<select id="mode"><option value="off">Desligada (regras simples, tudo offline)</option><option value="key">Chave da API Anthropic neste iPhone</option></select>
+<div id="key-row" hidden><label for="key">Chave da API (sk-ant-…)</label><input id="key" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="sk-ant-...">
+<button id="paste" hidden>Colar chave</button><button id="save-key">Salvar</button><button id="test">Testar IA</button><button id="forget">Apagar chave</button><div id="key-msg"></div>
+<small>A chave fica só no armazenamento do app Mira neste iPhone e é enviada só para api.anthropic.com. Com a IA ligada, trechos da conversa e o que você anotou sobre a pessoa são enviados para gerar ideias e resumos.</small></div>
+<label><input id="keep" type="checkbox" style="width:auto"> Guardar a transcrição completa junto com o resumo (desligado: só o resumo é salvo)</label>
+<button id="export">Exportar backup</button><button id="import">Importar backup</button><button id="wipe">Apagar tudo</button>
+<textarea id="backup" hidden placeholder="Backup JSON"></textarea></div>
+
+<p class="muted"><small><b>Nos óculos:</b> deslize para trocar de seção (Puxe assunto · Gostos · Última vez · Agora) · toque = outra ideia · segure = ouvir / parar e salvar · toque duplo = menu Mira.
+<b>Por voz (enquanto ouve):</b> "Outra ideia", "Pessoa nova", "Falando com &lt;nome&gt;", "Salvar conversa".
+<b>Privacidade:</b> avise as pessoas quando estiver gravando a conversa; tudo fica neste iPhone.</small></p>
+</main>
+<script>/* Social Memory - pure logic (no DOM, no bridge): profiles, offline ideas,
+ * AI request/response handling and the compact card shown on the glasses. */
+(function (root) {
+  'use strict';
+  var MODEL = 'claude-opus-5-5';
+
+  // ---------- text helpers ----------
+  function norm(s) { return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim(); }
+  function utf8len(s) { var n = 0; for (var i = 0; i < s.length; i++) { var c = s.charCodeAt(i); n += c < 0x80 ? 1 : c < 0x800 ? 2 : 3; } return n; }
+  /* The glasses font covers ASCII and Latin-1 accents; map the rest to ASCII. */
+  function glassText(s, max) {
+    s = String(s || '').replace(/[‘’‚]/g, "'").replace(/[“”„]/g, '"').replace(/[–—−]/g, '-')
+      .replace(/[•●·]/g, '-').replace(/…/g, '...').replace(/ /g, ' ').replace(/\r/g, '')
+      .normalize('NFC').replace(/[^\n\x20-\x7e -ÿ]/g, '');
+    // `max` is in UTF-8 bytes: the glasses keep fixed byte buffers per field.
+    if (max && utf8len(s) > max) {
+      while (s && utf8len(s) > max - 3) s = s.slice(0, Math.max(0, s.length - Math.max(1, Math.ceil((utf8len(s) - max + 3) / 2))));
+      s = s.replace(/\s+\S*$/, '') + '...';
+    }
+    return s;
+  }
+  function uniqPush(list, items, limit) {
+    list = Array.isArray(list) ? list.slice() : [];
+    (items || []).forEach(function (it) {
+      it = String(it || '').trim(); if (!it) return;
+      var n = norm(it);
+      if (!list.some(function (x) { return norm(x) === n; })) list.push(it);
+    });
+    return limit ? list.slice(-limit) : list;
+  }
+  function relTime(ts, now) {
+    if (!ts) return '';
+    var d = Math.floor(((now || Date.now()) - ts) / 86400000);
+    if (d <= 0) return 'hoje'; if (d === 1) return 'ontem'; if (d < 30) return 'há ' + d + ' dias';
+    var m = Math.round(d / 30); if (m < 12) return 'há ' + m + (m === 1 ? ' mês' : ' meses');
+    var y = Math.round(d / 365); return 'há ' + y + (y === 1 ? ' ano' : ' anos');
+  }
+  function shortDate(ts) { var d = new Date(ts); return ('0' + d.getDate()).slice(-2) + '/' + ('0' + (d.getMonth() + 1)).slice(-2) + '/' + d.getFullYear(); }
+
+  // ---------- people ----------
+  function newPerson(name) {
+    return { id: 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: String(name || '').trim(),
+      aliases: [], likes: [], dislikes: [], facts: [], followups: [], convos: [], created: Date.now() };
+  }
+  function findPerson(people, name) {
+    var n = norm(name); if (!n) return null;
+    var first = n.split(/\s+/)[0];
+    return (people || []).find(function (p) {
+      var names = [p.name].concat(p.aliases || []).map(norm);
+      return names.indexOf(n) >= 0 || names.some(function (x) { return x && (x.split(/\s+/)[0] === first) && first.length > 2; });
+    }) || null;
+  }
+  /* Introductions heard in the transcript ("meu nome é Ana", "I'm Ana"). */
+  var NAME_RX = [
+    /\b[Mm]eu nome (?:é|e)\s+([A-ZÀ-Ý][\wÀ-ÿ'-]+(?:\s+[A-ZÀ-Ý][\wÀ-ÿ'-]+)?)/,
+    /\b(?:[Ee]u )?[Mm]e chamo\s+([A-ZÀ-Ý][\wÀ-ÿ'-]+(?:\s+[A-ZÀ-Ý][\wÀ-ÿ'-]+)?)/,
+    /\b[Pp]ode me chamar de\s+([A-ZÀ-Ý][\wÀ-ÿ'-]+)/,
+    /\b[Mm]y name is\s+([A-Z][\w'-]+(?:\s+[A-Z][\w'-]+)?)/,
+    /\b(?:I'm|I am)\s+([A-Z][a-z'-]{2,})\b/
+  ];
+  var NOT_NAMES = ['brasileiro', 'brasileira', 'casado', 'casada', 'solteiro', 'solteira', 'engenheiro', 'engenheira', 'medico', 'medica', 'advogado', 'advogada', 'sure', 'fine', 'good', 'here', 'from', 'not', 'sorry', 'just', 'going', 'happy', 'glad', 'really'];
+  function detectNames(text) {
+    var out = [];
+    NAME_RX.forEach(function (rx) {
+      var g = new RegExp(rx.source, rx.flags.indexOf('g') >= 0 ? rx.flags : rx.flags + 'g'), m;
+      while ((m = g.exec(String(text || '')))) {
+        var name = m[1].trim().replace(/[.,!?]+$/, '');
+        name = name.charAt(0).toUpperCase() + name.slice(1);
+        if (NOT_NAMES.indexOf(norm(name.split(' ')[0])) < 0) out.push(name);
+      }
+    });
+    return out;
+  }
+
+  // ---------- offline topics and ideas ----------
+  var STOP = ('a o os as um uma uns umas de da do das dos em no na nos nas por para pra pro com sem que se nao não sim mas ou e é era foi ser estar está estou tá ta ele ela eles elas eu você voce vocês a gente nós nos me te lhe isso isto aquilo esse essa este esta aquele aquela muito muita muitos pouco mais menos já ja ainda também tambem bem então entao aí ai lá la aqui ali quando como onde porque porquê qual quais quem tudo nada coisa coisas tipo assim né ne então gente vai vou vamos fazer faz fiz tem tenho tinha ter acho achei sei saber pode posso olha cara mesmo sobre depois antes agora hoje ontem amanhã dia dias ano anos vez vezes the and you that this with have what for are was but not they your from just like about there would really know think going yeah okay right well some them then very much were been here when been also into because'.split(/\s+/));
+  function offlineTopics(text, limit) {
+    var counts = {}, order = [], shown = {};
+    String(text || '').toLowerCase().split(/[^a-z0-9\u00c0-\u00ff-]+/).forEach(function (raw) {
+      var w = norm(raw);
+      if (w.length < 5 || STOP.indexOf(w) >= 0 || /^\d+$/.test(w)) return;
+      if (!counts[w]) { order.push(w); shown[w] = raw; }
+      counts[w] = (counts[w] || 0) + 1;
+    });
+    return order.filter(function (w) { return counts[w] >= 2; }).sort(function (a, b) { return counts[b] - counts[a]; })
+      .slice(0, limit || 4).map(function (w) { return shown[w]; });
+  }
+  var ICEBREAKERS = {
+    geral: ['O que tem ocupado mais o seu tempo ultimamente?', 'Qual foi a melhor parte da sua semana até agora?', 'Tem algum projeto pessoal que te empolga no momento?', 'Viu alguma série, filme ou livro bom recentemente?', 'Você é daqui mesmo? O que mais gosta da cidade?'],
+    trabalho: ['Em que você está trabalhando agora que mais te anima?', 'Como você chegou na sua área?', 'Qual parte do seu trabalho as pessoas costumam não entender?', 'Tem alguma ferramenta ou hábito que mudou seu jeito de trabalhar?'],
+    evento: ['O que te trouxe a este evento?', 'Qual palestra ou conversa mais te marcou até agora?', 'Você conhece mais alguém por aqui?', 'Já veio em outras edições? O que mudou?'],
+    festa: ['De onde você conhece o anfitrião?', 'Qual seria seu plano ideal para um fim de semana livre?', 'Tem alguma viagem marcada ou sonhada?', 'Qual a melhor comida que você comeu nos últimos tempos?'],
+    esporte: ['Há quanto tempo você treina?', 'Qual o seu objetivo atual no treino?', 'Pratica algum outro esporte?', 'Tem alguma prova ou competição em vista?']
+  };
+  function offlineIdeas(person, ctx, liveTopics) {
+    var ideas = [];
+    (liveTopics || []).slice(0, 2).forEach(function (t) { ideas.push({ text: 'Aprofunde em "' + t + '": o que mais te atrai nisso?', why: 'assunto que apareceu agora na conversa' }); });
+    if (person && (person.convos || []).length) {
+      (person.followups || []).slice(-3).reverse().forEach(function (f) { ideas.push({ text: 'Pergunte: ' + f, why: 'ficou pendente da última conversa' }); });
+      var last = person.convos[person.convos.length - 1];
+      (last.topics || []).slice(0, 2).forEach(function (t) { ideas.push({ text: 'Retome: como andam as coisas com ' + t + '?', why: 'vocês falaram disso ' + relTime(last.at) }); });
+      (person.likes || []).slice(-3).forEach(function (l) { ideas.push({ text: 'Novidades sobre ' + l + '?', why: 'é algo que ' + (person.name || 'a pessoa') + ' gosta' }); });
+    } else if (person && (person.likes || []).length) {
+      (person.likes || []).slice(-3).forEach(function (l) { ideas.push({ text: 'Puxe o assunto ' + l, why: 'você anotou que gosta disso' }); });
+    }
+    (ICEBREAKERS[ctx] || ICEBREAKERS.geral).forEach(function (t) { ideas.push({ text: t, why: person && person.convos && person.convos.length ? 'pergunta aberta' : 'quebra-gelo para ' + (ctx || 'geral') }); });
+    var seen = {};
+    return ideas.filter(function (i) { var k = norm(i.text); if (seen[k]) return false; seen[k] = 1; return true; }).slice(0, 8);
+  }
+
+  // ---------- AI ----------
+  var LIST = { type: 'array', items: { type: 'string' } };
+  var LIVE_SCHEMA = { type: 'object', additionalProperties: false, required: ['ideas', 'live_topics', 'learned', 'name_heard'], properties: {
+    ideas: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['text', 'why'], properties: { text: { type: 'string' }, why: { type: 'string' } } } },
+    live_topics: LIST,
+    learned: { type: 'object', additionalProperties: false, required: ['likes', 'dislikes', 'facts', 'followups'], properties: { likes: LIST, dislikes: LIST, facts: LIST, followups: LIST } },
+    name_heard: { type: 'string' } } };
+  var SUMMARY_SCHEMA = { type: 'object', additionalProperties: false, required: ['summary', 'topics', 'likes', 'dislikes', 'facts', 'followups'], properties: {
+    summary: { type: 'string' }, topics: LIST, likes: LIST, dislikes: LIST, facts: LIST, followups: LIST } };
+  var SYSTEM = [
+    'You are a discreet social memory assistant shown on the user\'s smart glasses during a face-to-face conversation.',
+    'You receive what the user remembers about the other person (may be empty for someone new) and a live speech transcript.',
+    'The transcript mixes the user and the other person with NO speaker labels and contains recognition errors; infer carefully who said what, and when unsure do not attribute it to the other person.',
+    'ideas: 3 to 5 natural, open-ended things the user could say or ask next. Build on what is being discussed now and on the remembered history (follow up on pending items, likes, last topics). For a new person, start with light context-appropriate icebreakers and adapt them to what the transcript reveals. Never suggest something the person dislikes. Each text under 90 characters, written as the user would say it; why under 60 characters.',
+    'live_topics: 1 to 4 short labels (1-3 words) for what the conversation is about right now.',
+    'learned: only clear, new facts about the OTHER person (likes, dislikes, facts like job/family/plans, followups = things worth asking about next time). Never record or infer sensitive data (health, religion, politics, sexuality, finances, ethnicity) unless the person volunteered it and it is clearly socially relevant; prefer omitting it.',
+    'name_heard: the other person\'s name if they clearly introduced themselves, else an empty string. Ignore the user\'s own name.',
+    'Write everything in Brazilian Portuguese unless the conversation is clearly in another language. Plain text, no emoji.'
+  ].join('\n');
+  var SUMMARY_SYSTEM = [
+    'You update a private social memory after a conversation. Inputs: what was already known about the other person and the conversation transcript (mixed speakers, no labels, recognition errors).',
+    'summary: 1-2 sentences of what was talked about (under 220 characters). topics: 2-5 short labels.',
+    'likes, dislikes, facts: only NEW, clear information about the other person, not about the user. followups: things worth asking next time (plans, pending events, problems they mentioned).',
+    'Do not record sensitive data (health, religion, politics, sexuality, finances, ethnicity) unless clearly volunteered and socially relevant. Each item under 80 characters. Brazilian Portuguese unless the conversation is in another language. Plain text.'
+  ].join('\n');
+  function profileText(person, myName) {
+    if (!person) return 'OTHER PERSON: unknown / new' + (myName ? '\nUSER\'S OWN NAME (not the other person): ' + myName : '');
+    var p = person, lines = ['OTHER PERSON: ' + (p.name || '(name unknown yet)') + ((p.aliases || []).length ? ' (also: ' + p.aliases.join(', ') + ')' : '')];
+    if (myName) lines.push('USER\'S OWN NAME (not the other person): ' + myName);
+    if ((p.likes || []).length) lines.push('Likes: ' + p.likes.join('; '));
+    if ((p.dislikes || []).length) lines.push('Dislikes: ' + p.dislikes.join('; '));
+    if ((p.facts || []).length) lines.push('Facts: ' + p.facts.join('; '));
+    if ((p.followups || []).length) lines.push('Pending to ask about: ' + p.followups.join('; '));
+    (p.convos || []).slice(-5).forEach(function (c) { lines.push('Conversation ' + shortDate(c.at) + ': ' + (c.summary || '') + (c.topics && c.topics.length ? ' [topics: ' + c.topics.join(', ') + ']' : '')); });
+    if (lines.length === 1 + (myName ? 1 : 0)) lines.push('(nothing remembered yet: treat as a new acquaintance)');
+    return lines.join('\n');
+  }
+  function liveRequest(person, transcript, ctx, myName) {
+    var user = profileText(person, myName) + '\n\nSETTING: ' + (ctx || 'geral') + '\nLOCAL TIME: ' + new Date().toLocaleString('pt-BR') +
+      '\n\nTRANSCRIPT SO FAR (most recent last):\n' + (String(transcript || '').slice(-4000) || '(conversation has not started)');
+    return { model: MODEL, max_tokens: 4000, fallbacks: 'default', output_config: { effort: 'low', format: { type: 'json_schema', schema: LIVE_SCHEMA } },
+      system: SYSTEM, messages: [{ role: 'user', content: user }] };
+  }
+  function summaryRequest(person, transcript, myName) {
+    var user = profileText(person, myName) + '\n\nTRANSCRIPT:\n' + String(transcript || '').slice(-24000);
+    return { model: MODEL, max_tokens: 6000, fallbacks: 'default', output_config: { effort: 'medium', format: { type: 'json_schema', schema: SUMMARY_SCHEMA } },
+      system: SUMMARY_SYSTEM, messages: [{ role: 'user', content: user }] };
+  }
+  function parseMessage(msg) {
+    if (!msg || !Array.isArray(msg.content)) throw new Error('resposta inválida da IA');
+    if (msg.stop_reason === 'refusal') throw new Error('a IA recusou a solicitação');
+    if (msg.stop_reason === 'max_tokens') throw new Error('resposta da IA truncada');
+    return JSON.parse(msg.content.filter(function (b) { return b.type === 'text'; }).map(function (b) { return b.text; }).join(''));
+  }
+  function strs(a, n) { return (Array.isArray(a) ? a : []).map(function (x) { return String(x || '').trim(); }).filter(Boolean).slice(0, n || 8); }
+  function cleanLive(r) {
+    r = r || {}; var l = r.learned || {};
+    return { ideas: (Array.isArray(r.ideas) ? r.ideas : []).map(function (i) { return { text: String(i && i.text || '').trim(), why: String(i && i.why || '').trim() }; }).filter(function (i) { return i.text; }).slice(0, 6),
+      live_topics: strs(r.live_topics, 4), learned: { likes: strs(l.likes), dislikes: strs(l.dislikes), facts: strs(l.facts), followups: strs(l.followups) },
+      name_heard: String(r.name_heard || '').trim() };
+  }
+  function cleanSummary(r) {
+    r = r || {};
+    return { summary: String(r.summary || '').trim(), topics: strs(r.topics, 6), likes: strs(r.likes), dislikes: strs(r.dislikes), facts: strs(r.facts), followups: strs(r.followups) };
+  }
+  function mergeLearned(person, l) {
+    if (!person || !l) return person;
+    person.likes = uniqPush(person.likes, l.likes, 30);
+    person.dislikes = uniqPush(person.dislikes, l.dislikes, 20);
+    person.facts = uniqPush(person.facts, l.facts, 30);
+    if (l.followups && l.followups.length) person.followups = uniqPush(person.followups, l.followups, 10);
+    return person;
+  }
+
+  // ---------- glasses card ----------
+  function bullets(items, max) { return (items || []).slice(0, max || 4).map(function (x) { return '- ' + x; }).join('\n'); }
+  function buildCard(s) {
+    var p = s.person, known = !!(p && (p.convos || []).length), pages = [];
+    var idea = (s.ideas || [])[s.ideaIdx || 0];
+    var ideaBody = idea ? idea.text + (idea.why ? '\n\nPor que: ' + idea.why : '') + '\n\n(' + ((s.ideaIdx || 0) + 1) + '/' + s.ideas.length + ')' : 'Preparando ideias...';
+    var learned = s.learned || {};
+    var nowLines = [];
+    if ((s.liveTopics || []).length) nowLines.push('Assuntos: ' + s.liveTopics.join(', '));
+    if ((learned.likes || []).length) nowLines.push('Gosta: ' + learned.likes.slice(-3).join(', '));
+    if ((learned.facts || []).length) nowLines.push('Soube agora: ' + learned.facts.slice(-3).join('; '));
+    if ((learned.followups || []).length) nowLines.push('Para perguntar depois: ' + learned.followups.slice(-2).join('; '));
+    var nowBody = nowLines.join('\n') || (s.listening ? 'Ouvindo... os assuntos aparecem aqui.' : 'Segure o toque para ouvir a conversa.');
+    if (known) {
+      pages.push(['Puxe assunto', ideaBody]);
+      var likes = [];
+      if ((p.likes || []).length) likes.push('Gosta: ' + p.likes.slice(-6).join(', '));
+      if ((p.dislikes || []).length) likes.push('Evite: ' + p.dislikes.slice(-4).join(', '));
+      if ((p.facts || []).length) likes.push('Sobre: ' + p.facts.slice(-4).join('; '));
+      pages.push(['Gostos', likes.join('\n') || 'Nada anotado ainda.']);
+      var last = p.convos[p.convos.length - 1];
+      var lastBody = shortDate(last.at) + ' (' + relTime(last.at) + ')' + (last.summary ? ': ' + last.summary : '') +
+        ((last.topics || []).length ? '\nAssuntos: ' + last.topics.join(', ') : '') + ((p.followups || []).length ? '\nPergunte: ' + p.followups.slice(-3).join('; ') : '');
+      pages.push(['Última vez', lastBody]);
+      pages.push(['Agora', nowBody]);
+    } else {
+      pages.push([p && (p.likes || []).length ? 'Puxe assunto' : 'Quebra-gelo', ideaBody]);
+      pages.push(['Agora', nowBody]);
+      var tips = (p && ((p.likes || []).length || (p.facts || []).length)) ? bullets([].concat(p.likes || [], p.facts || []), 5)
+        : '- Repita o nome da pessoa ao cumprimentar\n- Faça perguntas abertas e escute\n- Ache algo em comum e aprofunde';
+      pages.push([p && (p.likes || []).length ? 'Gostos' : 'Dicas', tips]);
+    }
+    var sub;
+    if (s.message) sub = s.message;
+    else if (known) sub = p.convos.length + (p.convos.length === 1 ? ' conversa' : ' conversas') + ' - última ' + relTime(p.convos[p.convos.length - 1].at);
+    else sub = 'Primeiro encontro - ' + (s.ctx || 'geral') + (s.ai ? '' : ' - IA desligada');
+    var card = { type: 'card', who: glassText((p && p.name) || 'Pessoa nova', 40), sub: glassText(sub, 90),
+      live: s.listening ? glassText('Agora: ' + ((s.liveTopics || []).join(', ') || 'ouvindo...'), 120) : '',
+      listening: s.listening ? 1 : 0, n: pages.length, rev: s.rev || 0 };
+    if (s.focus != null) card.focus = s.focus;
+    pages.forEach(function (pg, i) { card['t' + i] = glassText(pg[0], 20); card['b' + i] = glassText(pg[1], 520); });
+    return card;
+  }
+
+  root.SMBrain = { MODEL: MODEL, norm: norm, glassText: glassText, uniqPush: uniqPush, relTime: relTime, shortDate: shortDate, newPerson: newPerson,
+    findPerson: findPerson, detectNames: detectNames, offlineTopics: offlineTopics, offlineIdeas: offlineIdeas, ICEBREAKERS: ICEBREAKERS,
+    liveRequest: liveRequest, summaryRequest: summaryRequest, parseMessage: parseMessage, cleanLive: cleanLive, cleanSummary: cleanSummary,
+    mergeLearned: mergeLearned, buildCard: buildCard, profileText: profileText };
+})(typeof window !== 'undefined' ? window : globalThis);
+</script>
+<script>/* Social Memory companion: people, listening, AI and the glasses card.
+ * Talks to the glasses only through the documented miraCompanion bridge. */
+(function () {
+  'use strict';
+  var B = window.SMBrain, MC = window.miraCompanion, KEY = 'social-memory-v1';
+  var DB = { people: [], settings: { mode: 'off', apiKey: '', myName: '', ctx: 'geral', keepTranscript: false } };
+  // Live session (not persisted until saved).
+  var S = { person: null, isNew: true, ctx: 'geral', listening: false, starting: false, transcript: '', base: '', lastText: '',
+    liveTopics: [], learned: { likes: [], dislikes: [], facts: [], followups: [] }, ideas: [], ideaIdx: 0, message: '',
+    aiBusy: false, aiAt: 0, aiLen: 0, aiError: '', rev: 0, captureID: '', focus: null, saving: false };
+  var $ = function (id) { return document.getElementById(id); };
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function parse(v) { if (v == null) return null; if (typeof v !== 'string') return v; try { return JSON.parse(v); } catch (e) { return null; } }
+
+  // ---------- storage ----------
+  function load() {
+    var p = MC && MC.storeGet ? Promise.resolve().then(function () { return MC.storeGet(KEY); }) : Promise.resolve(window.localStorage ? localStorage.getItem(KEY) : null);
+    return p.then(parse).catch(function () { return null; });
+  }
+  function save() {
+    var v = JSON.stringify(DB);
+    try { if (MC && MC.storeSet) Promise.resolve(MC.storeSet(KEY, v)).catch(function () {}); else if (window.localStorage) localStorage.setItem(KEY, v); } catch (e) {}
+  }
+  function aiReady() { return DB.settings.mode === 'key' && /^sk-ant-/.test(DB.settings.apiKey || ''); }
+
+  // ---------- glasses card ----------
+  var pushTimer = null;
+  function pushCard(immediate) {
+    if (!MC || !MC.setSnapshotForApp) return;
+    if (pushTimer) clearTimeout(pushTimer);
+    var go = function () {
+      pushTimer = null; S.rev++;
+      var card = B.buildCard({ person: S.person, ctx: S.ctx, listening: S.listening, ideas: S.ideas, ideaIdx: S.ideaIdx, liveTopics: S.liveTopics,
+        learned: S.learned, message: S.message, ai: aiReady(), rev: S.rev, focus: S.focus });
+      S.focus = null;
+      try { Promise.resolve(MC.setSnapshotForApp(card)).catch(function () {}); } catch (e) {}
+    };
+    if (immediate) go(); else pushTimer = setTimeout(go, 120);
+  }
+  function update() { render(); pushCard(); }
+  function flash(msg, ms) {
+    S.message = msg; update();
+    setTimeout(function () { if (S.message === msg) { S.message = ''; update(); } }, ms || 6000);
+  }
+
+  // ---------- who is here ----------
+  function startWith(person, isNew) {
+    if (S.listening && S.person && person && S.person.id === person.id) return;
+    S.person = person; S.isNew = !!isNew; S.ideaIdx = 0; S.liveTopics = []; S.message = '';
+    S.learned = { likes: [], dislikes: [], facts: [], followups: [] };
+    S.ideas = B.offlineIdeas(person, S.ctx, []);
+    S.focus = 0;
+    update(); registerVoice();
+    if (aiReady()) askAI(true);
+  }
+  function startNew(name) { startWith(B.newPerson(name || ''), true); }
+  /* Single entry point for "this is who is talking". Today it is fed by the phone
+   * picker, voice commands ("Falando com Ana") and introductions heard in the
+   * transcript. If Mira exposes its speaker identity to SDK apps, call
+   * window.SocialMemory.identify({name}) from that event. */
+  function identify(who) {
+    var name = String(who && (who.name || who) || '').trim();
+    if (!name || (DB.settings.myName && B.norm(name) === B.norm(DB.settings.myName))) return false;
+    var found = B.findPerson(DB.people, name);
+    if (found) { if (!S.person || S.person.id !== found.id) { carryOver(found); flash('Reconhecido: ' + found.name, 5000); } return true; }
+    if (S.person && S.isNew && !S.person.name) { S.person.name = name; flash('Nome ouvido: ' + name + ' (confirme no iPhone)', 7000); return true; }
+    return false;
+  }
+  /* Switching mid-conversation keeps what was heard so far for the new person. */
+  function carryOver(person) {
+    var learned = S.learned, topics = S.liveTopics;
+    startWith(person, false);
+    S.learned = learned; S.liveTopics = topics;
+  }
+
+  // ---------- listening ----------
+  function registerVoice() {
+    if (!MC || !MC.setVoiceCommands || !S.listening) return;
+    var people = DB.people.slice().sort(function (a, b) { return lastAt(b) - lastAt(a); }).slice(0, 13);
+    var labels = ['Outra ideia', 'Pessoa nova', 'Salvar conversa'], desc = {
+      'Outra ideia': 'Show the next conversation idea on the glasses.',
+      'Pessoa nova': 'Start a profile for someone the user has not met before.',
+      'Salvar conversa': 'Stop listening and save this conversation.' };
+    people.forEach(function (p) { if (!p.name) return; var l = 'Falando com ' + p.name; labels.push(l); desc[l] = 'The user is now talking with ' + p.name + '.'; });
+    try { Promise.resolve(MC.setVoiceCommands(labels.slice(0, 16), 'social-' + (S.person ? S.person.id : 'none'), desc)).catch(function () {}); } catch (e) {}
+  }
+  function lastAt(p) { var c = p.convos || []; return c.length ? c[c.length - 1].at : (p.created || 0); }
+  function startListening() {
+    if (S.listening || S.starting || !MC) return;
+    if (!S.person) startNew('');
+    S.starting = true; S.transcript = ''; S.base = ''; S.lastText = ''; S.aiLen = 0;
+    S.captureID = 'sm-' + Date.now();
+    flash('Iniciando microfone...', 4000);
+    Promise.resolve().then(function () { return MC.startCapture(); })
+      .then(function () { S.listening = true; registerVoice(); return MC.startDictation ? MC.startDictation({ endpointDetection: false, captureID: S.captureID }) : null; })
+      .then(function () { S.starting = false; S.message = ''; update(); if (aiReady()) askAI(true); })
+      .catch(function (e) { S.starting = false; S.listening = false; flash('Microfone indisponível: ' + (e && e.message || e), 8000); });
+  }
+  function stopListening(saveIt) {
+    if (!S.listening && !S.starting) { if (saveIt) finishConversation(); return; }
+    S.listening = false;
+    var p = Promise.resolve();
+    if (MC && MC.stopDictation) p = p.then(function () { return MC.stopDictation(); }).then(function (r) { if (r && r.text) onText(r.text, true); }).catch(function () {});
+    if (MC && MC.stopCapture) p = p.then(function () { return MC.stopCapture(); }).catch(function () {});
+    return p.then(function () { update(); if (saveIt) return finishConversation(); });
+  }
+  /* Dictation text restarts after an endpoint; keep the earlier text as base. */
+  function onText(text, final) {
+    text = String(text || '').trim(); if (!text) return;
+    var nt = B.norm(text), nb = B.norm(S.base);
+    if (nb && (nb.slice(-nt.length) === nt)) { if (final) S.lastText = ''; return; } // already committed
+    // A new utterance that did not start with the previous partial: keep that partial.
+    if (S.lastText && B.norm(text).indexOf(B.norm(S.lastText).slice(0, 15)) !== 0 && text.length < S.lastText.length) {
+      S.base += (S.base ? ' ' : '') + S.lastText; nb = B.norm(S.base);
+    }
+    // Some hosts send the whole session text cumulatively; others one utterance at a time.
+    var cur = nb && nt.indexOf(nb.slice(0, 40)) === 0 ? text : (S.base ? S.base + ' ' : '') + text;
+    if (final) { S.base = cur; S.lastText = ''; } else S.lastText = text;
+    S.transcript = cur.trim();
+    B.detectNames(S.transcript.slice(-400)).forEach(function (n) { identify(n); });
+    if (!aiReady()) {
+      var t = B.offlineTopics(S.transcript, 4);
+      if (t.join() !== S.liveTopics.join()) { S.liveTopics = t; S.ideas = B.offlineIdeas(S.person, S.ctx, t); S.ideaIdx = 0; pushCard(); }
+    }
+    renderLive();
+  }
+
+  // ---------- AI ----------
+  function timeout(ms) { var c = new AbortController(); setTimeout(function () { c.abort(); }, ms); return c.signal; }
+  function callClaude(body, ms) {
+    return fetch('https://api.anthropic.com/v1/messages', { method: 'POST', signal: timeout(ms || 45000),
+      headers: { 'content-type': 'application/json', 'x-api-key': DB.settings.apiKey, 'anthropic-version': '2023-06-01',
+        'anthropic-beta': 'server-side-fallback-2026-07-01', 'anthropic-dangerous-direct-browser-access': 'true' },
+      body: JSON.stringify(body) })
+      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error((j.error && j.error.message) || 'HTTP ' + r.status); return j; }); })
+      .then(B.parseMessage);
+  }
+  function errText(e) {
+    var m = e && e.name === 'AbortError' ? 'tempo esgotado' : String(e && e.message || e);
+    if (/Failed to fetch|Load failed|NetworkError/i.test(m)) m += ' (sem internet ou chamada bloqueada)';
+    else if (/credit|billing|balance/i.test(m)) m += ' (adicione créditos no console da Anthropic)';
+    else if (/authentication|x-api-key|401/i.test(m)) m += ' (chave inválida)';
+    return m;
+  }
+  function askAI(force) {
+    if (!aiReady() || S.aiBusy) return;
+    if (!force && (S.transcript.length - S.aiLen < 150 || Date.now() - S.aiAt < 25000)) return;
+    S.aiBusy = true; S.aiAt = Date.now(); S.aiLen = S.transcript.length;
+    var person = S.person, sent = S.transcript;
+    callClaude(B.liveRequest(person, sent, S.ctx, DB.settings.myName))
+      .then(function (raw) {
+        var r = B.cleanLive(raw); S.aiBusy = false; S.aiError = '';
+        if (person !== S.person) return;
+        if (r.ideas.length) { S.ideas = r.ideas; S.ideaIdx = 0; }
+        if (r.live_topics.length) S.liveTopics = r.live_topics;
+        ['likes', 'dislikes', 'facts', 'followups'].forEach(function (k) { S.learned[k] = B.uniqPush(S.learned[k], r.learned[k], 12); });
+        if (r.name_heard) identify(r.name_heard);
+        update();
+      }, function (e) { S.aiBusy = false; S.aiError = errText(e); render(); });
+  }
+  function nextIdea() {
+    if (S.ideaIdx + 1 < S.ideas.length) S.ideaIdx++;
+    else if (aiReady() && !S.aiBusy) { S.ideaIdx = 0; askAI(true); }
+    else S.ideaIdx = 0;
+    S.focus = 0; update();
+  }
+
+  // ---------- save ----------
+  function finishConversation() {
+    var person = S.person; if (!person || S.saving) return Promise.resolve();
+    var text = S.transcript, hadAnything = text.length > 20 || ['likes', 'dislikes', 'facts', 'followups'].some(function (k) { return S.learned[k].length; });
+    if (!hadAnything) { flash('Nada ouvido: conversa não salva', 5000); return Promise.resolve(); }
+    S.saving = true; flash('Salvando conversa...', 30000);
+    var offline = function () { return { summary: '', topics: S.liveTopics.length ? S.liveTopics : B.offlineTopics(text, 4), likes: [], dislikes: [], facts: [], followups: [] }; };
+    var p = aiReady() && text.length > 20 ? callClaude(B.summaryRequest(person, text, DB.settings.myName), 60000).then(B.cleanSummary).catch(function (e) { S.aiError = errText(e); return offline(); }) : Promise.resolve(offline());
+    return p.then(function (sum) {
+      if (!person.name) person.name = 'Sem nome (' + B.shortDate(Date.now()).slice(0, 5) + ')';
+      B.mergeLearned(person, S.learned);
+      B.mergeLearned(person, { likes: sum.likes, dislikes: sum.dislikes, facts: sum.facts, followups: [] });
+      // Follow-ups are replaced: the old ones were either asked now or carried over by the AI.
+      if (sum.followups.length) person.followups = B.uniqPush([], sum.followups.concat(S.learned.followups), 10);
+      var convo = { at: Date.now(), topics: sum.topics, summary: sum.summary, ctx: S.ctx };
+      if (DB.settings.keepTranscript) convo.transcript = text.slice(-20000);
+      person.convos = (person.convos || []).concat([convo]).slice(-50);
+      if (!DB.people.some(function (x) { return x.id === person.id; })) DB.people.push(person);
+      save(); S.isNew = false; S.saving = false; S.transcript = ''; S.base = ''; S.lastText = '';
+      S.learned = { likes: [], dislikes: [], facts: [], followups: [] };
+      S.ideas = B.offlineIdeas(person, S.ctx, []); S.ideaIdx = 0;
+      flash('Conversa salva com ' + person.name, 6000);
+    });
+  }
+
+  // ---------- glasses / voice events ----------
+  function onFromApp(m) {
+    if (!m) return;
+    if (m.type === 'hello') { if (!S.person && DB.people.length === 0) startNew(''); pushCard(true); }
+    else if (m.type === 'cmd' && m.c === 'next') nextIdea();
+    else if (m.type === 'cmd' && m.c === 'listen') { if (S.listening || S.starting) stopListening(true); else startListening(); }
+    else if (m.type === 'dictation') { if (!m.captureID || m.captureID === S.captureID) onText(m.text || m.confirmedText, !!m.final); }
+    else if (m.type === 'voiceCommand') {
+      var c = String(m.command || '');
+      if (c === 'Outra ideia') nextIdea();
+      else if (c === 'Pessoa nova') { var keep = S.listening; startNew(''); if (keep) registerVoice(); }
+      else if (c === 'Salvar conversa') stopListening(true);
+      else if (c.indexOf('Falando com ') === 0) identify(c.slice(12));
+    }
+  }
+
+  // ---------- phone UI ----------
+  var editing = null;
+  function list(v) { return String(v || '').split('\n').map(function (x) { return x.trim(); }).filter(Boolean); }
+  function render() {
+    $('status').textContent = !MC ? 'Prévia no navegador: sem óculos.' : S.listening ? 'Ouvindo a conversa' + (S.person && S.person.name ? ' com ' + S.person.name : '') + '.' :
+      S.person ? 'Pronto. Segure o toque nos óculos para ouvir.' : 'Escolha com quem você está falando.';
+    $('ai-note').textContent = aiReady() ? (S.aiBusy ? 'IA pensando...' : S.aiError ? 'IA: ' + S.aiError : 'IA ligada.') : 'IA desligada: ideias e assuntos usam regras simples no iPhone.';
+    var p = S.person;
+    $('now').innerHTML = p ? '<b>' + esc(p.name || 'Pessoa nova') + '</b> ' + (S.isNew ? '<span class="tag">nova</span>' : '') +
+      (S.isNew ? ' <input id="new-name" placeholder="Nome" value="' + esc(p.name) + '">' : '') +
+      '<div class="muted">' + esc(S.message) + '</div>' +
+      '<ol>' + S.ideas.map(function (i, k) { return '<li' + (k === S.ideaIdx ? ' class="cur"' : '') + '>' + esc(i.text) + (i.why ? ' <small class="muted">— ' + esc(i.why) + '</small>' : '') + '</li>'; }).join('') + '</ol>'
+      : '<span class="muted">Ninguém selecionado.</span>';
+    if ($('new-name')) $('new-name').onchange = function () { S.person.name = this.value.trim(); update(); };
+    $('listen').textContent = S.listening ? 'Parar e salvar' : 'Ouvir conversa';
+    $('listen').disabled = !p && !MC;
+    renderLive();
+    var q = B.norm($('search').value);
+    var people = DB.people.filter(function (x) { return !q || B.norm(x.name).indexOf(q) >= 0 || (x.aliases || []).some(function (a) { return B.norm(a).indexOf(q) >= 0; }); })
+      .sort(function (a, b) { return lastAt(b) - lastAt(a); });
+    $('people').innerHTML = people.length ? people.map(function (x) {
+      var c = x.convos || [];
+      return '<li><button class="link" data-talk="' + x.id + '">' + esc(x.name || '(sem nome)') + '</button> <small class="muted">' +
+        (c.length ? c.length + ' conv. · ' + B.relTime(c[c.length - 1].at) : 'sem conversas') + '</small> <button class="small" data-edit="' + x.id + '">Editar</button></li>';
+    }).join('') : '<li class="muted">Nenhuma pessoa salva ainda.</li>';
+    $('mode').value = DB.settings.mode; $('key-row').hidden = DB.settings.mode !== 'key';
+    $('key').value = DB.settings.apiKey ? '••••••••' + DB.settings.apiKey.slice(-4) : '';
+    $('my-name').value = DB.settings.myName || ''; $('ctx').value = S.ctx; $('keep').checked = !!DB.settings.keepTranscript;
+    renderEditor();
+  }
+  function renderLive() {
+    var l = S.learned, bits = [];
+    if (S.liveTopics.length) bits.push('<b>Assuntos:</b> ' + esc(S.liveTopics.join(', ')));
+    ['likes', 'dislikes', 'facts', 'followups'].forEach(function (k, i) { if (l[k].length) bits.push('<b>' + ['Gosta', 'Não curte', 'Fatos', 'Perguntar depois'][i] + ':</b> ' + esc(l[k].join('; '))); });
+    $('live').innerHTML = (bits.join('<br>') || '<span class="muted">Nada ainda.</span>') +
+      (S.transcript ? '<details><summary>Transcrição (' + S.transcript.length + ' caracteres, não é salva' + (DB.settings.keepTranscript ? ' — exceto se ativado' : '') + ')</summary><p class="muted">' + esc(S.transcript.slice(-1500)) + '</p></details>' : '');
+  }
+  function renderEditor() {
+    var box = $('editor');
+    if (!editing) { box.hidden = true; return; }
+    box.hidden = false;
+    var p = editing;
+    $('e-name').value = p.name || ''; $('e-aliases').value = (p.aliases || []).join('\n');
+    $('e-likes').value = (p.likes || []).join('\n'); $('e-dislikes').value = (p.dislikes || []).join('\n');
+    $('e-facts').value = (p.facts || []).join('\n'); $('e-followups').value = (p.followups || []).join('\n');
+    $('e-history').innerHTML = (p.convos || []).slice().reverse().map(function (c) {
+      return '<li><b>' + B.shortDate(c.at) + '</b> ' + esc(c.summary || '') + (c.topics && c.topics.length ? ' <small class="muted">[' + esc(c.topics.join(', ')) + ']</small>' : '') + '</li>';
+    }).join('') || '<li class="muted">Sem conversas.</li>';
+  }
+  document.addEventListener('click', function (ev) {
+    var t = ev.target;
+    if (t.dataset && t.dataset.talk) { var p = DB.people.find(function (x) { return x.id === t.dataset.talk; }); if (p) startWith(p, false); }
+    if (t.dataset && t.dataset.edit) { editing = DB.people.find(function (x) { return x.id === t.dataset.edit; }) || null; renderEditor(); $('editor').scrollIntoView && $('editor').scrollIntoView(); }
+  });
+  $('search').oninput = render;
+  $('new-person').onclick = function () { startNew($('new-person-name').value); $('new-person-name').value = ''; };
+  $('listen').onclick = function () { if (S.listening || S.starting) stopListening(true); else startListening(); };
+  $('next').onclick = nextIdea;
+  $('save-convo').onclick = function () { stopListening(true); };
+  $('ctx').onchange = function () { S.ctx = DB.settings.ctx = this.value; save(); if (!S.liveTopics.length) { S.ideas = B.offlineIdeas(S.person, S.ctx, []); S.ideaIdx = 0; } update(); if (aiReady() && S.person) askAI(true); };
+  $('e-save').onclick = function () {
+    var p = editing; if (!p) return;
+    p.name = $('e-name').value.trim() || p.name; p.aliases = list($('e-aliases').value);
+    p.likes = list($('e-likes').value); p.dislikes = list($('e-dislikes').value); p.facts = list($('e-facts').value); p.followups = list($('e-followups').value);
+    save(); editing = null; update();
+  };
+  $('e-cancel').onclick = function () { editing = null; renderEditor(); };
+  $('e-delete').onclick = function () {
+    var p = editing; if (!p || !window.confirm('Apagar ' + (p.name || 'esta pessoa') + ' e todo o histórico?')) return;
+    DB.people = DB.people.filter(function (x) { return x.id !== p.id; });
+    if (S.person && S.person.id === p.id) S.person = null;
+    save(); editing = null; update();
+  };
+  // Settings
+  function msg(text, ok) { var el = $('key-msg'); el.textContent = text; el.className = ok ? 'ok' : 'bad'; }
+  function setKey(v) {
+    v = String(v || '').replace(/\s+/g, '');
+    if (!v || v.indexOf('•') >= 0) return;
+    if (!/^sk-ant-/.test(v)) { msg('A chave deve começar com sk-ant-.', false); return; }
+    DB.settings.apiKey = v; save(); render(); pushCard();
+    msg('Chave salva neste iPhone (termina em ' + v.slice(-4) + ').', true);
+  }
+  $('mode').onchange = function () { DB.settings.mode = this.value; save(); update(); };
+  $('key').onchange = function () { setKey(this.value); };
+  $('save-key').onclick = function () { setKey($('key').value); };
+  $('forget').onclick = function () { DB.settings.apiKey = ''; save(); update(); msg('Chave apagada deste iPhone.', true); };
+  $('test').onclick = function () {
+    if (!aiReady()) { msg('Salve uma chave sk-ant- primeiro.', false); return; }
+    msg('Testando...', true);
+    callClaude(B.liveRequest(null, 'Oi, tudo bem? Eu me chamo Carla, trabalho com fotografia.', 'evento', DB.settings.myName))
+      .then(function (r) { r = B.cleanLive(r); msg('IA funcionando ✓ ' + (r.ideas[0] ? '— ex.: "' + r.ideas[0].text + '"' : ''), true); }, function (e) { msg('Falhou: ' + errText(e), false); });
+  };
+  if (MC && typeof MC.bindPasteButton === 'function') {
+    $('paste').hidden = false;
+    try { MC.bindPasteButton($('paste'), function (text) { setKey(text); }); } catch (e) { $('paste').hidden = true; }
+  }
+  $('my-name').onchange = function () { DB.settings.myName = this.value.trim(); save(); };
+  $('keep').onchange = function () { DB.settings.keepTranscript = this.checked; save(); };
+  $('export').onclick = function () {
+    var data = JSON.stringify({ app: 'social-memory', version: 1, people: DB.people }, null, 1);
+    $('backup').value = data; $('backup').hidden = false; $('backup').select();
+  };
+  $('import').onclick = function () {
+    var d = parse($('backup').value); $('backup').hidden = false;
+    if (!d || !Array.isArray(d.people)) { window.alert('Cole um backup JSON válido no campo e toque Importar de novo.'); return; }
+    var added = 0;
+    d.people.forEach(function (p) { if (p && p.id && !DB.people.some(function (x) { return x.id === p.id; })) { DB.people.push(Object.assign(B.newPerson(''), p)); added++; } });
+    save(); update(); window.alert(added + ' pessoa(s) importada(s).');
+  };
+  $('wipe').onclick = function () { if (!window.confirm('Apagar todas as pessoas e conversas deste iPhone?')) return; DB.people = []; S.person = null; save(); update(); };
+
+  // ---------- boot ----------
+  window.SocialMemory = { identify: identify, state: S, db: function () { return DB; } };
+  load().then(function (d) {
+    if (d && d.people) DB = { people: d.people, settings: Object.assign(DB.settings, d.settings || {}) };
+    S.ctx = DB.settings.ctx || 'geral';
+    render();
+    if (MC && MC.onFromApp) {
+      var off = MC.onFromApp(onFromApp);
+      window.addEventListener('pagehide', function () {
+        if (typeof off === 'function') off();
+        if (S.listening && MC.stopCapture) { try { MC.stopCapture(); } catch (e) {} }
+      });
+      pushCard(true);
+      setInterval(function () { if (S.listening) askAI(false); }, 5000);
+    }
+  });
+})();
+</script>
+<script type="application/mira-wasm">AGFzbQEAAAABdRBgAABgBH9/f38AYAZ/f39/f38AYAN/f38AYAV/f39/fwBgB39/f39/f38AYAp/f39/f39/f39/AGABfwF/YAJ/fwF/YAN/f38Bf2ABfwBgBH9/f38Bf2AIf39/f39/f38AYAJ/fwBgBn9/f39/fwF/YAABfwKHAg4EbWlyYQViZWdpbgAABG1pcmELZmlsbF9jaXJjbGUAAQRtaXJhBGxpbmUAAgRtaXJhDmNvbnRlbnRfY3Vyc29yAAMEbWlyYQlmaWxsX3JlY3QABARtaXJhDWZpbGxfdHJpYW5nbGUABQRtaXJhB3ByZXNlbnQAAARtaXJhBHRleHQABgRtaXJhDGNvbnRlbnRfaW5mbwAHBG1pcmEOZ2VzdHVyZV9wb2xpY3kACARtaXJhEGJsZV9yZXNwb25zZV9sZW4ABwRtaXJhEWJsZV9yZXNwb25zZV9yZWFkAAkEbWlyYQtibGVfcmVxdWVzdAAJBG1pcmENZGV2aWNlX3N0YXR1cwAIAyopCgMBCwAJDAUMAQENBAQOBAQDAgMNAQ8HDQEBCAMBCQgNAQQKAAoAAAkFBAEBAQEGCAF/AUGAwAALBzkFBm1lbW9yeQIACWFwcF9ldmVudAAxCGFwcF9pbml0ADIKYXBwX3JlbmRlcgAzCGFwcF9zdG9wADQK62UpzwIBBn8jgICAgABBkAFrIgEkgICAgAACQEEAKALIqIGAACICRQ0AAkBBACgCoJOBgAAiA0EESQ0AIANBBEHUw4CAABCPgICAAAALIAFBCGogA0GABWxBrJOBgABqIANBAnQoAqyngYAAQeTDgIAAEJCAgIAAIAEoAgwhBCABKAIIIQVBACEGAkADQCAGQYABRg0BIAFBEGogBmpBADYBACAGQQRqIQYMAAsLIAUgBCABQRBqQSAQkYCAgAAhBEEAKALMqIGAACEGAkACQAJAAkAgAEEASg0AIABFDQEgBg0CDAELIAZBB2ogBE8NACAGQQNqIQYMAgtBACEGQQAgAyAAaiACbyIDQR91IAIgAkEfdSIAcyAAa3EgA2o2AqCTgYAADAELQQAgBkF9aiIDIAMgBksbIQYLQQAgBjYCzKiBgAALIAFBkAFqJICAgIAACwkAELWAgIAAAAsrAAJAIAJBgQVJDQBBACACQYAFIAMQmICAgAAACyAAIAI2AgQgACABNgIAC9kCAQd/QQAhBEEAIQUCQANAIAQgAU8NASAFIANPDQEDQCABIARGDQICQAJAIAAgBGotAABBIEYNAEEAIQZBACEHIAQhCAJAA0ACQCAIIAFJDQAgCCEJDAILAkACQCAAIAhqLQAAIgpBIEYNACAKQQpHDQEgCEEBaiEJDAMLIAghBgsgCkEAEKmAgIAAIAdqIQcCQAJAIAggBE0NACAHQdAESg0BCyAIQQFqIQgMAQsLIAZBAWogCCAGIARLIgcbIQkgBiAIIAcbIQgLIAggBCAIIARJGyEGIAhBf2ohCAJAA0AgCEEBaiAETQ0BIAggAU8NAyAAIAhqIQcgCEF/aiIKIQggBy0AAEEgRg0ACyAKQQJqIQYLIAIgBUECdGoiCCAGOwECIAggBDsBACAFQQFqIQUgCSEEDAMLIARBAWohBAwBCwsLIAggAUHczoCAABCPgICAAAALIAULmAwBDn8jgICAgABBoAFrIgAkgICAgABBASEBQQAhAkEAQQE6AMCngYAAEICAgIAAAkACQEEALQCYk4GAACIDDQBBAC0A8KiBgAAhBEGxxICAACEBQQohAgwBC0EALQDwqIGAACEEQQAtAOiogYAARQ0AQcLEgIAAQbvEgIAAIARBAXEbIQFBByECCyABIAJBARCTgICAACEFAkAgBEEBcUUNACADRQ0AQdoEIAVrQTpBBkEGQQ9BACgCvKeBgABB2ARuQQFxGxCBgICAAEEALQDwqIGAACEEC0HKAkEwQZ4CQQ9BCCAEQQFxG0EBQQIgASACEJSAgIAAAkACQAJAAkACQAJAAkACQAJAQQAtAOiogYAADQBBGEEoQZADQQ9BAkEAQfTDgIAAQQ0QlICAgABBAC0AmJOBgAAhAkEAIQEDQCABQcAARg0CIABBIGogAWpBADYBACABQQRqIQEMAAsLQQAoAqiTgYAAIgFBwQBPDQJBGEEoQZ4CIAVrIgJBACACQQBKG0GsAmpBD0ECQfCPgYAAIAEQlYCAgABBACgCpJOBgAAiAUH5AE8NA0EYQdQAQdAEQQlBAUH4joGAACABEJWAgIAAQRhB8gBB6ARB8gBBAUEEEIKAgIAAQQAhBkEAIQdBACgCyKiBgAAiCA0BDAYLQTpBIyACQQFxIgIbIQFB7MSAgABBycSAgAAgAhshAkGWAUEMIAIgASAAQSBqIAIgASAAQSBqQRAQkYCAgAAiBEEEIARBBEkbIgRBACAEEJaAgIAAQQBBAEEAEIOAgIAADAYLQdAEIAhuIglBeGohCkEAIQFBACEGQQAhBwJAA0AgAUECdEHMqIGAAGohBSABQQV0QcingYAAaiEEAkADQCAEIQIgCCABRg0BIAFBBEYNAyAAQRhqIAIgBUEEaiIFKAIAQfjGgIAAEJeAgIAAIAEgCWwiC0EYaiIMQfwAIApBD0EGIAFBACgCoJOBgAAiDUYbQQEgACgCGCAAKAIcEJWAgIAAIAJBIGohBCABQQFqIgMhASANIANBf2pHDQALIABBEGogAiAFKAIAQYjHgIAAEJeAgIAAIAxBlgEgCiAAKAIQIAAoAhRBARCTgICAACIBIAogAUgbIgFBDCABQQxKG0EDQQ8QhICAgAAgCyABakEmaiEGQYoBIQcgAyEBDAELC0EAKAKgk4GAACICQQRPDQMgAEEIaiACQYAFbEGsk4GAAGogAkECdCgCrKeBgABB2MWAgAAQkICAgAAgACgCDCEEIAAoAgghBUEAIQECQANAIAFBgAFGDQEgAEEgaiABakEANgEAIAFBBGohAQwACwsgBSAEIABBIGpBIBCRgICAACEBAkBBACgCzKiBgAAiDUEHaiABTQ0AQQBBACABQXlqIgMgAyABSxsiDTYCzKiBgAALIAFBIU8NBEEHIQNBrAFBD0EHIAIbQQ9BAC0A4KiBgAAbIAUgBCAAQSBqIAEgDUEHEJaAgIAAAkBBACgCzKiBgABFDQBB6QRBtwFB9wRBtwFB8ARBsAFBCBCFgICAAEEAKALMqIGAAEEHaiEDCyADIAFPDQVB6QRB6gJB9wRB6gJB8ARB8QJBCBCFgICAAAwFC0EEQQRB6MaAgAAQj4CAgAAAC0EAIAFBwABBqMWAgAAQmICAgAAAC0EAIAFB+ABBuMWAgAAQmICAgAAACyACQQRByMWAgAAQj4CAgAAAC0EAIAFBIEHoxYCAABCYgICAAAALAkBBAC0A4KiBgABFDQBBGEH4AkHQBEEJQQFBAEH4xYCAAEEDEJSAgIAACwJAAkBBACgCxKeBgABFDQBBGEGQA0HoBEGQA0EBQQQQgoCAgABBACgCxKeBgAAiAUHJAU8NAUEYQZgDQdAEQQtBAUGwkIGAACABEJWAgIAAC0EYQb4DQdAEQQZBAUEBQbnGgIAAQYzGgIAAQQAtAPCogYAAG0EtEJSAgIAAAkBBACgCyKiBgAANAEEAQQBBABCDgICAAAwCCyAGIAdBARCDgICAAAwBC0EAIAFByAFB/MWAgAAQmICAgAAACxCGgICAACAAQaABaiSAgICAAAs3AQF/QQAhAwJAIAFFDQADQCAALQAAIAIQqYCAgAAgA2ohAyAAQQFqIQAgAUF/aiIBDQALCyADCzsBAX8CQCAHRQ0AIAAgASACQRZBJkEcIARBAkYbIARBAUYbIghBBmogAyAEIAUgCCAGIAcQh4CAgAALC6cDAQV/I4CAgIAAQRBrIgckgICAgAACQAJAAkACQAJAIAUgBiAEEJOAgIAAIAJMDQAgAkH4xYCAAEEDIAQQk4CAgABrIQggBkGcASAGQZwBSRshCUEAIQpBACELA0AgCSAKRg0CAkAgBSAKai0AACAEEKmAgIAAIAtqIgsgCEwNACAKIQkMAwsgCkEBaiEKDAALCyAAIAEgAiADIARBACAFIAYQlICAgAAMAQsCQANAIAkiCkUNASAKIAZPDQEgCkF/aiEJIAUgCmosAABBv39MDQALCyAHQQhqIApB+JGBgABBoAFB7M6AgAAQmoCAgAAgCiAGSw0BIAcoAgggBygCDCAFIApBjM+AgAAQm4CAgAAgByAKIApBA2oiCUH4kYGAAEGgAUGcz4CAABCggICAACAHKAIAIAcoAgRB+MWAgABBA0Gsz4CAABCbgICAACAKQZ4BTw0CIAAgASACIAMgBEEAQfiRgYAAIAkQlICAgAALIAdBEGokgICAgAAPC0EAIAogBkH8zoCAABCYgICAAAALQQAgCUGgAUG8z4CAABCYgICAAAALnQEAQQAgBSAHIAZqIgcgBSAHSRsiBSAGayIHIAcgBUsbIQUgBCAGQQJ0aiEGAkACQANAIAVFDQEgBkECai8BACIHIAYvAQAiBEkNAiADIAdJDQJBGCAAQdAEIAFBAEEAIAIgBGogByAEaxCUgICAACAFQX9qIQUgAEEcaiEAIAZBBGohBgwACwsPCyAEIAcgA0HMz4CAABCYgICAAAALKQACQCACQSFJDQBBACACQSAgAxCYgICAAAALIAAgAjYCBCAAIAE2AgALCQAQtYCAgAAAC3YBAX8jgICAgABBEGsiAiSAgICAAEEAIAE2ApyTgYAAIAJBCGogAUHojoGAAEEQQZjHgIAAEJqAgIAAIAIoAgggAigCDCAAIAFBqMeAgAAQm4CAgABBAEEBOgDgqIGAAEEAQQA2AuSogYAAIAJBEGokgICAgAALTQEBfyOAgICAAEEQayIFJICAgIAAIAVBCGpBACABIAIgAyAEEKCAgIAAIAUoAgwhBCAAIAUoAgg2AgAgACAENgIEIAVBEGokgICAgAALLAACQCABIANHDQACQCABRQ0AIAAgAiAB/AoAAAsPCyABIAMgBBChgICAAAAL/wcBBX8jgICAgABBwABrIgYkgICAgAAgBkEwaiAAIAEgAiADEJ2AgIAAQQAhAgJAIAYoAjAiA0UNACAGKAI0IgFBAkkNACADLQAAQSJHDQAgA0EBaiEHIAFBfmohAUEAIQNBACECA0AgASADTQ0BIAcgA2oiCC0AACEAAkACQAJAAkACQAJAAkACQCADQQFqIgkgAU8NACAAQf8BcUHcAEYNAQsgAMBBf0wNAUEBIQAMAgsgA0ECaiEIQQohAAJAAkACQAJAAkACQAJAIAcgCWotAAAiCUGSf2oOCAwBAQEDAQIGAAsgCUGef2oOBQMAAAAEAAsgCSEADAoLQQkhAAwJC0ENIQAMCAtBCCEADAcLQQwhAAwGCyAGQSBqIAggByABQYzQgIAAEJ6AgIAAIAZBGGogBigCICAGKAIkEJ+AgIAAIAYoAhhBAUcNByADQQZqIQggBigCHCIAQYB4cUGAsANHDQUgA0EMaiIJIAFLDQUgCCABTw0CIAcgCGotAABB3ABHDQUgA0EHaiIKIAFPDQMgByAKai0AAEH1AEcNBSAGQRBqIANBCGogByABQbzQgIAAEJ6AgIAAIAZBCGogBigCECAGKAIUEJ+AgIAAIAYoAghBAUcNBSAGKAIMIgNBgHhxQYC4A0cNBSAAQQp0IANqQYDIgGVqIQAgCSEIDAULAkAgAEH/AXEiAEHvAU0NAEEEIQAMAQtBA0ECIABB3wFLGyEACyABIANrIgkgACAJIABJGyIAIAJqIgkgBUsNBSAGQShqIAIgCSAEIAVB7NCAgAAQoICAgAAgACADaiICIABJDQIgAiABSw0CIAYoAiggBigCLCAIIABBjNGAgAAQm4CAgAAgAiEDIAkhAgwECyAIIAFBnNCAgAAQj4CAgAAACyAKIAFBrNCAgAAQj4CAgAAACyADIAIgAUH80ICAABCYgICAAAALQQAhAyAGQQA2AjwCQCAAQYCwA3NBgIC8f2pBgJC8f0kNAAJAIABBgAFJDQAgAEE/cUGAf3IhAyAAQQZ2IQkCQCAAQYAQTw0AIAYgAzoAPSAGIAlBwAFyOgA8QQIhAwwCCyAAQQx2IQogCUE/cUGAf3IhCQJAIABB//8DSw0AIAYgAzoAPiAGIAk6AD0gBiAKQeABcjoAPEEDIQMMAgsgBiADOgA/IAYgCToAPiAGIApBP3FBgH9yOgA9IAYgAEESdkFwcjoAPEEEIQMMAQsgBiAAOgA8QQEhAwsgAyACaiIAIAVLDQEgBiACIAAgBCAFQczQgIAAEKCAgIAAIAYoAgAgBigCBCAGQTxqIANB3NCAgAAQm4CAgAAgCCEDIAAhAgwACwsgBkHAAGokgICAgAAgAguLBgEJfyOAgICAAEEgayIFJICAgIAAIAVBADYCHCABIAIgBUEcahCqgICAAAJAAkACQAJAIAUoAhwiBiACTw0AIAEgBmotAABB+wBHDQADQCAFIAZBAWo2AhwgASACIAVBHGoQqoCAgAAgBSgCHCIGIAJPDQEgASAGai0AAEEiRw0BIAVBEGogASACIAYQq4CAgAAgBSgCEEEBRw0BIAZBAWohBwJAAkACQAJAIAUoAhQiCEF/aiIJIAZNDQAgCSACSw0AIAUgCDYCHCABIAIgBUEcahCqgICAACAFKAIcIgYgAk8NBSABIAZqLQAAQTpHDQUgBSAGQQFqNgIcIAEgAiAFQRxqEKqAgIAAIAUoAhwiCiACTw0FIAEgCmoiCy0AACIIQSJGDQECQCAIQdsARg0AIAohBiAIQfsARw0DC0EAIQwgCiEGA0BBACEIAkAgBiACSQ0ADAkLAkACQAJAAkAgASAGai0AACINQSJGDQACQCANQaV/ag4DAgQDAAsgDUGFf2oOAwEDAgMLIAVBCGogASACIAYQq4CAgAAgBSgCDCEGIAUoAghBAXENAwwLCyAMQQFqIQwMAQsgDEF/aiIMDQAgBkEBaiEGDAULIAZBAWohBgwACwsgByAJIAJB3M+AgAAQmICAgAAACyAFIAEgAiAKEKuAgIAAIAUoAgBBAXFFDQMgBSgCBCEGDAELA0ACQCACIAZHDQAgAiEGDAILAkAgASAGai0AACIIQXNqIg1BH0sNAEEBIA10QYGAoIB4cQ0CCyAIQXdqQQJJDQEgCEHdAEYNASAIQf0ARg0BIAZBAWohBgwACwsCQCAJIAdrIARHDQAgASAHaiADIAQQtoCAgABFDQMLIAUgBjYCHCABIAIgBUEcahCqgICAACAFKAIcIgYgAk8NASABIAZqLQAAQSxGDQALC0EAIQgMAQsgBiAKSQ0BIAYgAksNASAGIAprIQ0gCyEICyAAIA02AgQgACAINgIAIAVBIGokgICAgAAPCyAKIAYgAkHsz4CAABCYgICAAAALMAACQCADIAFJDQAgACADIAFrNgIEIAAgAiABajYCAA8LIAEgAyADIAQQmICAgAAAC50BAQR/AkACQCACQQRJDQBBACEDQQEhBEEAIQIDQCACQQRGDQICQCABIAJqLQAAIgVBUGoiBkH/AXFBCkkNAAJAIAVBn39qQf8BcUEGSQ0AIAVBv39qQf8BcUEGTw0DIAVBSWohBgwBCyAFQal/aiEGCyACQQFqIQIgA0EEdCAGQf8BcWohAwwACwtBACEECyAAIAM2AgQgACAENgIACzcAAkAgAiABSQ0AIAIgBEsNACAAIAIgAWs2AgQgACADIAFqNgIADwsgASACIAQgBRCYgICAAAALCQAQtYCAgAAAC40BAQN/I4CAgIAAQRBrIgIkgICAgAACQAJAQQAoArjTgIAAIgMgAWoiBEGAAksNACACQQhqIAMgBEG8yICAABCjgICAACACKAIIIAIoAgwgACABQczIgIAAEJuAgIAAQQBBACgCuNOAgAAgAWo2ArjTgIAADAELQQBBADoAvNOAgAALIAJBEGokgICAgAALUgEBfyOAgICAAEEQayIEJICAgIAAIARBCGogASACQbjRgIAAQYACIAMQoICAgAAgBCgCDCEDIAAgBCgCCDYCACAAIAM2AgQgBEEQaiSAgICAAAsuAQF/AkBBACgCuNOAgAAiAEGBAkkNAEEAIABBgAJB/MiAgAAQmICAgAAACyAAC6sBAQJ/I4CAgIAAQRBrIgEkgICAgAACQEEAKALEjoGAAEUgAEEAR3EiAkEBRw0AIAFBCGogAEHEjIGAAEGAAkGMyYCAABCagICAACABKAIIIAEoAgxBuNGAgAAgAEGcyYCAABCbgICAAEEAIAA2AsSOgYAAQQBBACgCzI6BgABBAWoiAEEBIABBAUsbNgLMjoGAAEEAQQA2AsiOgYAACyABQRBqJICAgIAAIAIL6gEBA38jgICAgABBIGsiAiSAgICAAAJAAkBBACgCgIyBgAANACACQRBqQczTgIAAQQAoAsyLgYAAQYzLgIAAEKeAgIAAIAJBCGogAigCECACKAIUIAEQqICAgAAgAigCDCEBIAIoAgghAwwBCwJAAkBBACgCzIuBgAAiA0EALwHQi4GAACIESQ0AIANBgRxJDQELIAQgA0GAHEGcy4CAABCYgICAAAALIAJBGGogBEHM04CAAGogAyAEayABEKiAgIAAIAIoAhwhASACKAIYIQMLIAAgAzYCACAAIAE2AgQgAkEgaiSAgICAAAsrAAJAIAJBgRxJDQBBACACQYAcIAMQmICAgAAACyAAIAI2AgQgACABNgIAC5ABAQJ/I4CAgIAAQSBrIgQkgICAgABBACEFIARBADoAHCAEIAI2AhggBCABNgIUAkACQCADRQ0AIARBCGogBEEUahCugICAACAEKAIIDQAMAQsgBCAEQRRqEK6AgIAAIAQoAgQhAiAEKAIAIQULIAAgAkEAIAUbNgIEIAAgBUEBIAUbNgIAIARBIGokgICAgAAL7AEBAX9BACECAkACQAJAIADAQQBIDQAgAEH/AXFBIEkNAQJAAkACQAJAAkACQCABQX9qDgIBAgALIABB/wFxQf8ARg0EQezNgIAAIQIMAgsgAEH/AXFB/wBGDQZBjMyAgAAhAgwBCyAAQf8BcUH/AEYNAUH8zICAACECCyACIABB/wFxakFgai0AAA8LQd8AQd8AQdzNgIAAEI+AgIAAAAtB3wBB3wBBzM6AgAAQj4CAgAAACyAAQf8BcUG/AU0NAEELQRNBDiABQQJGGyABQQFGGyECCyACDwtB3wBB3wBB7MyAgAAQj4CAgAAAC1ABAn8gAigCACIDIAEgAyABSxshBAJAA0AgBCADRg0BIAAgA2otAABBd2oiAUEXSw0BQQEgAXRBk4CABHFFDQEgAiADQQFqIgM2AgAMAAsLC2oBAn8gA0EBaiEDAkADQAJAIAMgAkkNAEEAIQQMAgsCQAJAIAEgA2otAAAiBUHcAEYNAEEBIQQgBUEiRw0BQQEhBCADQQFqIQMMAwtBAiEECyADIARqIQMMAAsLIAAgAzYCBCAAIAQ2AgALjQICBH8BfiOAgICAAEEQayIDJICAgIAAAkAgAEUNACABRQ0AAkACQCAALQAAIgRBLUYNACAEIQUMAQsgA0EIakEBIAAgAUH8z4CAABCegICAACADKAIMIgFFDQEgAygCCCIALQAAIQULIAVBUGpB/wFxQQlLDQBBACEGA0ACQAJAIAFFDQAgAC0AAEFQakH/AXEiAkEKSQ0BC0EAIAZrIAYgBEEtRhshAgwCCwJAIAasQgp+IgdCIIinIAenIgVBH3VGDQAgBkEfdUH/////B3MhBQsgAEEBaiEAQf////8HIAUgAmoiBiACQQBIIAYgBUhzGyEGIAFBf2ohAQwACwsgA0EQaiSAgICAACACC6sBAQZ/QQAhAkEAQQA7AdCLgYAAIAAgAWohA0EAIQRBASEFAkADQCACIQECQCAAIANHDQAgBSEBDAILIAFBAWohAiAALQAAIQYgAEEBaiIHIQAgBg0AIAchACAEQQFqIgRBA3ENAAJAIAVBF0sNACAFQQF0IAFBAWo7AdCLgYAAQRghASAHIQAgBUEBaiIFQRhHDQEMAgsLIAVBGEGc0YCAABCPgICAAAALIAELggEBBH8CQAJAIAEtAAhFDQBBACECDAELIAEoAgQhAyABKAIAIQJBACEEAkADQCADIARGDQECQCACIARqLQAARQ0AIARBAWohBAwBCwsgASADIARBAWoiBWs2AgQgASACIAVqNgIADAELIAFBAToACCADIQQLIAAgBDYCBCAAIAI2AgALKQACQCACQRFJDQBBACACQRAgAxCYgICAAAALIAAgAjYCBCAAIAE2AgALTgEBfyOAgICAAEEQayIFJICAgIAAIAVBCGogAiADIAFBgAMgBBCggICAACAFKAIMIQQgACAFKAIINgIAIAAgBDYCBCAFQRBqJICAgIAAC/wBAAJAAkACQAJAAkACQAJAIAAOCwMAAQYGBgYGBgICBgtBfxCOgICAAAwEC0EBEI6AgIAADAMLQQUQiICAgABBAXFFDQEMAwsCQEEALQDoqIGAAA0AQQBBADoAwaeBgAAMAgtBrNGAgABBBBCZgICAAEEAQQA2AsyogYAAQQBBADYCoJOBgAAMAQtBBRCIgICAAEECcQ0BQQAoAryngYAAIQACQEEALQDxqIGAAEUNACAAQQAoAuyogYAAa0GxCUkNAgtBAEEBOgDxqIGAAEEAIAA2Auyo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BCABLQAAIgVHDQEgAEEBaiEAIAFBAWohASACQX9qIgJFDQIMAAsLIAQgBWshAwsgAwsL904CAEGAwAALthEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAEAA/gP4Af8H/AGDBgwBgwYMA4OODgGDBgwBgwYMAf8H/AD+A/gAEABAAAAAAAAAAAAD/8//A//P/wMA7AOGAHgBhgB4AYYAeAGGAHgBzAAwAMwAMADIACAAgAAAAAAAAAAAAAAAC9ob21lL3VzZXIvUGlsb3RhZ2UtQUkvU29jaWFsTWVtb3J5Ly4uL1BpbG90YWdlQUkvanNvbi5ycwAvaG9tZS91c2VyL1BpbG90YWdlLUFJL1NvY2lhbE1lbW9yeS8uLi9TaGFyZWQvY29tcGFuaW9uLnJzAC9ob21lL3VzZXIvUGlsb3RhZ2UtQUkvU29jaWFsTWVtb3J5L3NvY2lhbC5ycwAvaG9tZS91c2VyL1BpbG90YWdlLUFJL1NvY2lhbE1lbW9yeS8uLi9QaWxvdGFnZUFJL3VpLnJzAC9ob21lL3VzZXIvUGlsb3RhZ2UtQUkvU29jaWFsTWVtb3J5Ly4uL1NoYXJlZC9jYXNhX2RhdGEucnMAeyJ0eXBlIjoiY21kIiwiYyI69SAAAC0AAABnAAAAMgAAACwicGFnZSI6fXsidHlwZSI6ImhlbGxvIn0AAAD1IAAALQAAAKkAAAAOAAAA9SAAAC0AAACpAAAAGQAAAFNvY2lhbCBNZW1vcnl0eXBlAAAA9SAAAC0AAABDAAAACwAAAHdob3N1YmxpdmVsaXN0ZW5pbmduZm9jdXNzZW0gaVBob25lcGF1c2Fkb291dmluZG9Db25lY3RlIG8gaVBob25lIGUgYWJyYSBvIGFwcCBNaXJhLkFicmEgbyBTb2NpYWwgTWVtb3J5IG5vIGlQaG9uZSBwYXJhIGNhcnJlZ2FyIHN1YXMgcGVzc29hcy4AAPUgAAAtAAAAgAAAADwAAAD1IAAALQAAAIEAAAAnAAAA9SAAAC0AAACSAAAAEgAAAPUgAAAtAAAAkgAAAB0AAAD1IAAALQAAAJYAAABYAAAALi4uAPUgAAAtAAAAngAAAC4AAABUb3F1ZTogb3V0cmEgaWRlaWEgIC0gIFNlZ3VyZTogb3V2aXIgY29udmVyc2FUb3F1ZTogb3V0cmEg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AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD0IQAADQAAAAAAAAAAAAAAAAAAAAAAAACIEwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQJwAA/////wCKAQltaXJhLmljb24AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAEAA/gP4Af8H/AGDBgwBgwYMA4OODgGDBgwBgwYMAf8H/AD+A/gAEABAAAAAAAAAAAAD/8//A//P/wMA7AOGAHgBhgB4AYYAeAGGAHgBzAAwAMwAMADIACAAgAAAAAAAAAAAAAAAA==</script>
+</body></html>

@@ -1,8 +1,9 @@
-# Mira apps for the Praticagem 2027 exam
+# Mira apps
 
 | App | Install file | What it is |
 |---|---|---|
 | **RIPEAM Tutor** | [`dist/RIPEAMTutor.html`](dist/RIPEAMTutor.html) | Minimal spoken open-answer quiz with AI evaluation — see [`RipeamTutor/README.md`](RipeamTutor/README.md) |
+| **Social Memory** | [`dist/SocialMemory.html`](dist/SocialMemory.html) | Social memory aid: suggested topics, the person's likes, last conversation, icebreakers — see [`SocialMemory/README.md`](SocialMemory/README.md) |
 | **Pilotage AI** | [`dist/PilotageAI.html`](dist/PilotageAI.html) | Full study assistant (quiz, flashcards, simulator, rule explorer) — below |
 
 # Pilotage AI — Mira smart-glasses study assistant (PSCPP 2027)
