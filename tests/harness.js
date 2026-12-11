@@ -5,7 +5,7 @@
 (function () {
   'use strict';
   var enc = new TextEncoder(), dec = new TextDecoder();
-  var G = window.__glasses = { frames: [], log: [], fromApp: [], toAppLog: [], ble: true, sidebar: 0, transcript: [], cursor: null, requests: {}, stopped: 0, started: 0 };
+  var G = window.__glasses = { subs: {}, streams: {}, frames: [], log: [], fromApp: [], toAppLog: [], ble: true, sidebar: 0, transcript: [], cursor: null, requests: {}, stopped: 0, started: 0 };
   var store = {}, handlers = [];
   // ---- phone-side mailbox state ----
   var queue = [], pendingSnapshot = null, cur = { seq: 0, bytes: enc.encode('0\0') }, rev = 1, seqCounter = 0, inbound = {};
@@ -77,7 +77,9 @@
     fill_triangle: function (a, b, c2, d, e, f, c) { frame.push({ k: 'tri', p: [a, b, c2, d, e, f], c: c }); },
     now_ms: function () { return 12345; },
     device_status: function (p, cap) { var b = new Uint8Array(mem.buffer, p, 10); b.set([80, 0, 1, G.ble ? 1 : 0, 1, 10, 30, 11, 4, 3]); return 10; },
-    ble_request: function (m, p, n) { if (!G.ble && m !== 0x70) return -1; var id = nextId++; G.requests[id] = respond(m, bytesAt(p, n)); G.log.push(m); return id; },
+    ble_request: function (m, p, n) { if (!G.ble && m !== 0x70) return -1; var id = nextId++; var b = bytesAt(p, n); G.requests[id] = respond(m, b); G.log.push(m);
+      if (m === 0x70) { G.subs[b[0] | (b[1] << 8)] = { token: id, mode: b[2] }; G.streams[id] = []; } return id; },
+    ble_stream_read: function (t, p, cap) { var q = G.streams[t]; if (!q || !q.length) return -1; var pk = q.shift(); if (pk.length > cap) return pk.length; new Uint8Array(mem.buffer, p, pk.length).set(pk); return pk.length; },
     ble_response_len: function (id) { var r = G.requests[id]; return r ? r.length : -2; },
     ble_response_read: function (id, p, cap) { var r = G.requests[id]; if (!r) return -2; if (r.length > cap) return -4; new Uint8Array(mem.buffer, p, r.length).set(r); delete G.requests[id]; return r.length; },
     ble_send: function (m) { if (m === 2) G.stopped++; return 0; },
@@ -86,6 +88,22 @@
     content_info: function (f) { return f === 5 ? G.sidebar : 0; },
     app_launch: function () { return 1; }
   } };
+  /* Push a complete field batch on a subscribed topic (push_data Fields format):
+   * revision u32, offset u16, total u16, then key u8 + length u16 + bytes per field. */
+  var fieldRev = 0;
+  G.pushFields = function (topic, fields) {
+    var sub = G.subs[topic]; if (!sub) return false;
+    var parts = [], total = 0;
+    Object.keys(fields).forEach(function (k) { var v = fields[k], b = v instanceof Uint8Array ? v : enc.encode(String(v)); var h = new Uint8Array(3 + b.length); h[0] = +k; h[1] = b.length & 255; h[2] = b.length >> 8; h.set(b, 3); parts.push(h); total += h.length; });
+    var body = new Uint8Array(total), o = 0; parts.forEach(function (x) { body.set(x, o); o += x.length; });
+    fieldRev++;
+    for (var off = 0; off < total || off === 0; off += 376) {
+      var chunk = body.slice(off, off + 376), pk = new Uint8Array(8 + chunk.length), dv = new DataView(pk.buffer);
+      dv.setUint32(0, fieldRev, true); dv.setUint16(4, off, true); dv.setUint16(6, total, true); pk.set(chunk, 8);
+      G.streams[sub.token].push(pk); if (!total) break;
+    }
+    return true;
+  };
   G.boot = function () {
     var b64 = document.querySelector('script[type="application/mira-wasm"]').textContent.replace(/\s+/g, '');
     var bin = Uint8Array.from(atob(b64), function (c) { return c.charCodeAt(0); });

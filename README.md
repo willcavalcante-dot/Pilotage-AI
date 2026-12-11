@@ -3,7 +3,7 @@
 | App | Install file | What it is |
 |---|---|---|
 | **RIPEAM Tutor** | [`dist/RIPEAMTutor.html`](dist/RIPEAMTutor.html) | Minimal spoken open-answer quiz with AI evaluation — see [`RipeamTutor/README.md`](RipeamTutor/README.md) |
-| **Social Memory** | [`dist/SocialMemory.html`](dist/SocialMemory.html) | Asks who you are meeting and shows natural reminders of your memories with them — see [`SocialMemory/README.md`](SocialMemory/README.md) |
+| **Social Memory** | [`dist/SocialMemory.html`](dist/SocialMemory.html) | Lists the people Mira recognizes by voice, asks who you are meeting and shows natural reminders from Mira captions and notes (no external AI) — see [`SocialMemory/README.md`](SocialMemory/README.md) |
 | **Pilotage AI** | [`dist/PilotageAI.html`](dist/PilotageAI.html) | Full study assistant (quiz, flashcards, simulator, rule explorer) — below |
 
 # Pilotage AI — Mira smart-glasses study assistant (PSCPP 2027)

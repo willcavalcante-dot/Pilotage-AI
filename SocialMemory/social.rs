@@ -1,12 +1,15 @@
 //! Social Memory - "who are you meeting?" then natural reminder cards.
-//! The phone keeps people and memories and composes the cards; the glasses ask
-//! who you are meeting, show one reminder at a time and record voice notes.
+//! The glasses subscribe to Mira's conversation feed (topic 0x0050, the same
+//! live captions Meeting shows, with the names Mira recognizes by voice) and
+//! forward it to the phone. The phone turns recognized speakers into people,
+//! reads Mira notes/highlights, and composes the cards offline (no AI API).
 #![no_std]
 #![allow(static_mut_refs)]
 #[path = "../Shared/companion.rs"] mod companion;
 #[path = "../Shared/content.rs"] mod content;
 #[path = "../PilotageAI/ui.rs"] mod ui;
 #[path = "../PilotageAI/json.rs"] mod json;
+#[path = "../Shared/push_data.rs"] #[allow(dead_code)] mod push_data;
 use ui::*;
 
 // Two heads facing each other.
@@ -24,8 +27,14 @@ const APP: &[u8] = b"Social Memory";
 const MAXP: usize = 20;
 const MAXC: usize = 12;
 
-static mut BRIDGE: companion::Companion<3584, 256> = companion::Companion::new(APP);
-static mut OUT: json::W<256> = json::W::new();
+static mut BRIDGE: companion::Companion<3584, 1536> = companion::Companion::new(APP);
+static mut OUT: json::W<1536> = json::W::new();
+// Mira's conversation feed: field 0 caption state, 9 caption text, 19 session.
+static mut CONV: push_data::Fields<4096> = push_data::Fields::new();
+static mut CAP_HASH: u32 = 0;
+static mut CAP_DIRTY: bool = false;
+static mut CAP_MS: u32 = 0;
+const CAP_TAIL: usize = 1100;
 static mut PENDING: bool = false;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -40,6 +49,8 @@ static mut SEL: [bool; MAXP] = [false; MAXP];
 static mut ROW: usize = 0;
 static mut PREV: i32 = -1;
 static mut PMSG: u8 = 0; // 1 = choose someone first
+static mut PHINT: [u8; 200] = [0; 200];
+static mut PHINTN: usize = 0;
 
 // Reminder cards.
 static mut TITLE: [u8; 64] = [0; 64];
@@ -79,6 +90,7 @@ unsafe fn on_msg(m: &[u8]) {
             let rev = json::int(json::get(m, b"rev"), 0);
             NP = json::int(json::get(m, b"n"), 0).clamp(0, MAXP as i32) as usize;
             for i in 0..NP { let kb = key(b'p', i); NAMEN[i] = s(m, k(&kb), &mut NAMES[i]); }
+            PHINTN = s(m, b"hint", &mut PHINT);
             if rev != PREV { SEL = [false; MAXP]; ROW = 0; PREV = rev; }
             if ROW > NP { ROW = NP; }
             MODE = M::Pick; PMSG = 0; REC = false;
@@ -118,9 +130,25 @@ unsafe fn send_note(act: &[u8], who: i32) {
     OUT.s(b"{\"type\":\"note\",\"act\":\"").s(act).s(b"\",\"who\":").num(who.max(0) as u32).s(b"}");
     PENDING = true;
 }
+fn hash(h: u32, b: &[u8]) -> u32 { let mut h = h; for &c in b { h = (h ^ c as u32).wrapping_mul(16777619); } h }
+unsafe fn hex(b: &[u8]) { const H: &[u8; 16] = b"0123456789abcdef"; for &c in b.iter().take(16) { OUT.s(&[H[(c >> 4) as usize], H[(c & 15) as usize]]); } }
+/// Latest caption state for the phone: raw text (tail), state and session bytes.
+unsafe fn caption_message() {
+    let t = CONV.field(9);
+    let mut a = t.len().saturating_sub(CAP_TAIL);
+    while a < t.len() && t[a] & 0xC0 == 0x80 { a += 1; } // UTF-8 boundary
+    OUT.clear();
+    OUT.s(b"{\"type\":\"cap\",\"st\":\""); hex(CONV.field(0));
+    OUT.s(b"\",\"ss\":\""); hex(CONV.field(19));
+    OUT.s(b"\",\"cut\":").num(a as u32).s(b",\"t\":").q(&t[a..], 2).s(b"}");
+}
 unsafe fn pump() {
     if PENDING { if BRIDGE.send(OUT.bytes()) { PENDING = false; } return; }
-    if HELLO { OUT.clear(); OUT.s(b"{\"type\":\"hello\"}"); if BRIDGE.send(OUT.bytes()) { HELLO = false; } }
+    if HELLO { OUT.clear(); OUT.s(b"{\"type\":\"hello\"}"); if BRIDGE.send(OUT.bytes()) { HELLO = false; } return; }
+    if CAP_DIRTY && CAP_MS >= 1200 {
+        caption_message();
+        if BRIDGE.send(OUT.bytes()) { CAP_DIRTY = false; CAP_MS = 0; }
+    }
 }
 
 // ---------- drawing ----------
@@ -138,7 +166,8 @@ const VIS: usize = 7;
 unsafe fn draw_pick() {
     para(24, 40, 592, 15, F32, "Com quem você vai se reunir?".as_bytes(), 2);
     if NP == 0 {
-        para(24, 160, 592, 12, F24, "Nenhuma pessoa ainda. Adicione pessoas e lembranças no app do iPhone.".as_bytes(), 4);
+        let h: &[u8] = if PHINTN > 0 { &PHINT[..PHINTN] } else { "Ninguém reconhecido ainda.".as_bytes() };
+        para(24, 140, 592, 12, F24, h, 6);
         content::cursor(0, 0, false);
         return;
     }
@@ -259,6 +288,7 @@ pub unsafe extern "C" fn app_init() {
     BRIDGE = companion::Companion::new(APP);
     MODE = M::Wait; NP = 0; NC = 0; CI = 0; DID = -1; PREV = -1; ROW = 0; SEL = [false; MAXP];
     REC = false; PENDING = false; HELLO = true; DIRTY = true; CLOCK = 0; STATUS_MS = 10_000;
+    CONV.reset(); CAP_HASH = 0; CAP_DIRTY = false; CAP_MS = 0; PHINTN = 0;
     content::holds_local(true);
     render();
 }
@@ -270,6 +300,11 @@ pub unsafe extern "C" fn app_render(ms: i32) {
     CLOCK = CLOCK.wrapping_add(dt);
     if content::context_changed() { DIRTY = true; }
     if let Some(m) = BRIDGE.tick(dt) { on_msg(m); }
+    CAP_MS = CAP_MS.saturating_add(dt);
+    if CONV.tick(0x0050, 1, dt) {
+        let h = hash(hash(hash(2166136261, CONV.field(0)), CONV.field(9)), CONV.field(19));
+        if h != CAP_HASH { CAP_HASH = h; CAP_DIRTY = true; }
+    }
     STATUS_MS += dt;
     if STATUS_MS >= 1000 {
         STATUS_MS = 0;

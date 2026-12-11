@@ -11,44 +11,55 @@ button{background:transparent;color:var(--acc);border:1px solid var(--acc);borde
 button.primary{background:var(--acc);color:#05121f;font-weight:600}button.small{padding:1px 8px;font-size:12px;margin:0 0 0 4px;color:var(--muted);border-color:var(--line)}
 button.link{border:0;padding:0;margin:0;font-weight:600;color:var(--ink);text-decoration:underline;background:none}
 #status{color:var(--acc)}.muted,small{color:var(--muted)}.ok{color:#4fd69c}.bad{color:#ff7d7d}.preview{color:var(--acc)}
+pre{white-space:pre-wrap;word-break:break-all;background:#0b0e13;border:1px solid var(--line);border-radius:10px;padding:10px;font:12px/1.4 ui-monospace,Menlo,monospace;color:var(--muted);max-height:220px;overflow:auto}.voice{color:#4fd69c;border:1px solid #4fd69c;border-radius:8px;padding:0 6px;font-size:11px}
 .chk{display:flex;align-items:center;gap:10px;color:var(--ink);font-size:16px;margin:8px 0}.chk input{width:22px;height:22px}
 ul,ol{padding-left:20px;margin:8px 0}li{margin:8px 0}#people{list-style:none;padding:0}.row{display:flex;gap:8px}.row input{flex:1}.row button{margin-top:0}
 </style></head>
 <body><main id="mira-companion-root">
-<h1>Social Memory</h1><div id="status">Iniciando…</div><div id="ai-note" class="muted"></div>
+<h1>Social Memory</h1><div id="status">Iniciando…</div>
+<p class="muted"><small>As pessoas vêm das vozes que o Mira reconhece; as lembranças vêm do que elas disseram, das suas notas e destaques do Mira e do que você anotar aqui. Tudo é montado neste iPhone, sem IA externa.</small></p>
 
 <div class="card"><h2>Com quem você vai se reunir?</h2>
 <div id="who"></div>
 <ol id="deck"></ol><button id="end" hidden>Trocar pessoas</button></div>
 
-<div class="card"><h2>Pessoas e lembranças</h2>
-<div class="row"><input id="new-name" placeholder="Nome da pessoa"><button id="add-person" class="primary">Adicionar</button></div>
-<ul id="people"></ul></div>
+<div class="card"><h2>Pessoas reconhecidas pelo Mira</h2>
+<ul id="people"></ul>
+<div id="ignored" class="muted"></div>
+<label for="new-name">Alguém que o Mira ainda não reconheceu (opcional)</label>
+<div class="row"><input id="new-name" placeholder="Nome, igual ao do perfil de voz no Mira"><button id="add-person">Adicionar</button></div></div>
 
 <div class="card" id="person" hidden>
 <div class="row"><input id="p-name" placeholder="Nome"><button id="p-close">Fechar</button></div>
+<p id="p-voice" class="muted"></p>
 <label for="p-bday">Aniversário (opcional)</label><input id="p-bday" type="date">
-<button id="p-save">Salvar nome e aniversário</button>
-<h2 style="margin-top:16px">Nova lembrança</h2>
+<button id="p-save">Salvar</button><button id="p-ignore">Não é uma pessoa para listar</button>
+<h2 style="margin-top:16px">Como aparece nos óculos</h2><ul id="p-cards"></ul>
+<h2 style="margin-top:16px">O que o Mira ouviu</h2><ul id="p-heard"></ul>
+<h2 style="margin-top:16px">Notas e destaques do Mira que citam</h2><ul id="p-memos"></ul>
+<h2 style="margin-top:16px">Anotar algo a mais (opcional)</h2>
 <label for="m-kind">Tipo</label>
 <select id="m-kind"><option value="momento">Momento que vivemos juntos</option><option value="evento">Evento na vida da pessoa (viagem, prova, mudança…)</option><option value="gosto">Algo de que gosta (assunto)</option><option value="perguntar">Algo para perguntar</option><option value="nota">Nota / detalhe para lembrar</option></select>
-<label for="m-text">O que aconteceu / o que lembrar</label><textarea id="m-text"></textarea>
+<label for="m-text">O que lembrar</label><textarea id="m-text"></textarea>
 <label for="m-when">Quando (opcional; para eventos futuros também)</label><input id="m-when" type="date">
-<button id="m-add" class="primary">Guardar lembrança</button>
-<h2 style="margin-top:16px">Lembranças <small>(em azul: como aparece nos óculos)</small></h2>
+<button id="m-add">Guardar</button>
 <ul id="p-mems"></ul>
 <button id="p-delete">Apagar pessoa</button></div>
 
 <div class="card"><h2>Ajustes</h2>
-<label for="mode">IA para escrever as lembranças de forma mais natural (opcional)</label>
-<select id="mode"><option value="off">Desligada (frases montadas no iPhone, tudo offline)</option><option value="key">Chave da API Anthropic neste iPhone</option></select>
-<div id="key-row" hidden><label for="key">Chave da API (sk-ant-…)</label><input id="key" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="sk-ant-...">
-<button id="paste" hidden>Colar chave</button><button id="save-key">Salvar</button><button id="test">Testar IA</button><button id="forget">Apagar chave</button><div id="key-msg"></div>
-<small>A chave fica só no armazenamento do app Mira neste iPhone e só é enviada para api.anthropic.com, junto com as lembranças das pessoas escolhidas no encontro.</small></div>
+<label for="me">Seu nome no Mira (para não listar a sua própria voz)</label><input id="me" placeholder="ex.: Willian">
 <button id="export">Exportar backup</button><button id="import">Importar backup</button><button id="wipe">Apagar tudo</button>
 <textarea id="backup" hidden placeholder="Backup JSON"></textarea></div>
 
-<p class="muted"><small><b>Nos óculos:</b> ao abrir, escolha com quem vai se reunir (deslize para mover, toque para marcar, toque em Começar). Depois, deslize ou toque para passar as lembranças. No fim há "Anotar": toque para gravar uma lembrança por voz e toque de novo para salvar. Segure para trocar de pessoas. Toque duplo abre o menu do Mira.</small></p>
+<div class="card"><h2>Diagnóstico do Mira</h2>
+<small class="muted">O SDK do Mira não documenta como o nome de quem fala vem nas legendas. Se a lista de pessoas ficar vazia mesmo com legendas chegando, copie o texto abaixo e me envie para eu ajustar o leitor.</small>
+<p><b>Notas do Mira:</b> <span id="d-memos"></span> <button class="small" id="d-reload">ler de novo</button></p>
+<p><b>Legendas do Mira:</b> <span id="d-caps"></span></p>
+<p class="muted"><small id="d-meta"></small></p>
+<pre id="d-raw"></pre>
+<b>Falas detectadas:</b><ul id="d-parsed"></ul></div>
+
+<p class="muted"><small><b>Nos óculos:</b> ao abrir, escolha com quem vai se reunir (deslize para mover, toque para marcar, toque em Começar). Depois, deslize ou toque para passar as lembranças. Se o Mira reconhecer a voz de mais alguém, as lembranças dessa pessoa entram sozinhas. No fim há "Anotar": toque para gravar uma lembrança por voz e toque de novo para salvar. Segure para trocar de pessoas.</small></p>
 </main>
 <!--SCRIPTS-->
 </body></html>
