@@ -3,6 +3,7 @@
 | App | Install file | What it is |
 |---|---|---|
 | **RIPEAM Tutor** | [`dist/RIPEAMTutor.html`](dist/RIPEAMTutor.html) | Minimal spoken open-answer quiz with AI evaluation — see [`RipeamTutor/README.md`](RipeamTutor/README.md) |
+| **Pilotage Nav** | [`dist/PilotageNav.html`](dist/PilotageNav.html) | Waypoint/buoy navigation: heading-up map, desired vs actual course, MOB — see [`Navigator/README.md`](Navigator/README.md) |
 | **Pilotage AI** | [`dist/PilotageAI.html`](dist/PilotageAI.html) | Full study assistant (quiz, flashcards, simulator, rule explorer) — below |
 
 # Pilotage AI — Mira smart-glasses study assistant (PSCPP 2027)

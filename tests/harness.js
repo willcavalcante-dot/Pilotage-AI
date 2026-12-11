@@ -23,7 +23,9 @@
     onFromApp: function (h) { handlers.push(h); return function () { handlers = handlers.filter(function (x) { return x !== h; }); }; },
     storeGet: function (k) { return Promise.resolve(k in store ? store[k] : null); },
     storeSet: function (k, v) { store[k] = v; return Promise.resolve(); },
-    storeRemove: function (k) { delete store[k]; return Promise.resolve(); }
+    storeRemove: function (k) { delete store[k]; return Promise.resolve(); },
+    // Realtime channel (Shared/companion.rs Realtime, 0x0063 operation 2)
+    setLatestForApp: function (o) { G.latest = o; G.latestRev = (G.latestRev || 0) + 1; return Promise.resolve(); }
   };
   G.store = store;
   // ---- SDK host ----
@@ -53,6 +55,12 @@
         }
         return new Uint8Array(0);
       }
+      if (payload[0] === 2) {
+        var ctl = JSON.parse(dec.decode(payload.slice(5))); G.controls = (G.controls || 0) + 1; G.lastControl = ctl;
+        setTimeout(function () { handlers.forEach(function (h) { h(ctl); }); }, 0);
+        var body = G.latest ? enc.encode(JSON.stringify(G.latest)) : new Uint8Array(0), r2 = new Uint8Array(4 + body.length);
+        new DataView(r2.buffer).setUint32(0, G.latest ? G.latestRev : 0, true); r2.set(body, 4); return r2;
+      }
     }
     if (method === 1) { G.started++; return new Uint8Array(0); }
     if (method === 2) { G.stopped++; return new Uint8Array(0); }
@@ -80,11 +88,13 @@
     ble_request: function (m, p, n) { if (!G.ble && m !== 0x70) return -1; var id = nextId++; G.requests[id] = respond(m, bytesAt(p, n)); G.log.push(m); return id; },
     ble_response_len: function (id) { var r = G.requests[id]; return r ? r.length : -2; },
     ble_response_read: function (id, p, cap) { var r = G.requests[id]; if (!r) return -2; if (r.length > cap) return -4; new Uint8Array(mem.buffer, p, r.length).set(r); delete G.requests[id]; return r.length; },
-    ble_send: function (m) { if (m === 2) G.stopped++; return 0; },
+    ble_send: function (m) { if (m === 2) G.stopped++; if (m === 0x66) G.cues = (G.cues || 0) + 1; return 0; },
     gesture_policy: function () { return 1; },
     content_cursor: function (x, y, f) { G.cursor = f ? [x, y] : null; },
     content_info: function (f) { return f === 5 ? G.sidebar : 0; },
-    app_launch: function () { return 1; }
+    app_launch: function () { return 1; },
+    imu_yaw_cdeg: function () { return G.yaw | 0; },
+    imu_ready: function () { return G.imuReady === false ? 0 : 1; }
   } };
   G.boot = function () {
     var b64 = document.querySelector('script[type="application/mira-wasm"]').textContent.replace(/\s+/g, '');
