@@ -6,51 +6,49 @@
 html{background:var(--bg)}*{box-sizing:border-box}body{min-height:100vh;margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,system-ui,sans-serif}
 main{max-width:640px;margin:0 auto;padding:18px 16px 48px}h1{font-size:21px;margin:0 0 2px}h2{font-size:16px;margin:0 0 8px}
 .card{background:var(--card);border-radius:14px;padding:14px;margin:14px 0}label{display:block;color:var(--muted);font-size:13px;margin:10px 0 4px}
-select,input,textarea{width:100%;background:#0b0e13;color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:10px;font:inherit}textarea{min-height:64px}
-button{background:transparent;color:var(--acc);border:1px solid var(--acc);border-radius:10px;padding:8px 12px;font:inherit;margin:6px 6px 0 0}
-button.primary{background:var(--acc);color:#05121f;font-weight:600}button.small{padding:3px 8px;font-size:13px;margin:0 0 0 6px}button.link{border:0;padding:0;margin:0;font-weight:600;color:var(--ink);text-decoration:underline}
-#status{color:var(--acc)}.muted,small{color:var(--muted)}.ok{color:#4fd69c}.bad{color:#ff7d7d}.tag{font-size:12px;border:1px solid var(--acc);color:var(--acc);border-radius:8px;padding:0 6px}
-ol{padding-left:22px;margin:8px 0}li{margin:4px 0}li.cur{color:var(--acc)}ul{padding-left:18px;margin:6px 0}#people li{list-style:none;margin:8px 0}#people{padding:0}
-.row{display:flex;gap:8px}.row input{flex:1}.row button{margin-top:0}#new-name{width:auto;display:inline-block;padding:4px 8px;margin-left:6px}
+select,input,textarea{width:100%;background:#0b0e13;color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:10px;font:inherit}textarea{min-height:70px}
+button{background:transparent;color:var(--acc);border:1px solid var(--acc);border-radius:10px;padding:8px 12px;font:inherit;margin:8px 6px 0 0}
+button.primary{background:var(--acc);color:#05121f;font-weight:600}button.small{padding:1px 8px;font-size:12px;margin:0 0 0 4px;color:var(--muted);border-color:var(--line)}
+button.link{border:0;padding:0;margin:0;font-weight:600;color:var(--ink);text-decoration:underline;background:none}
+#status{color:var(--acc)}.muted,small{color:var(--muted)}.ok{color:#4fd69c}.bad{color:#ff7d7d}.preview{color:var(--acc)}
+.chk{display:flex;align-items:center;gap:10px;color:var(--ink);font-size:16px;margin:8px 0}.chk input{width:22px;height:22px}
+ul,ol{padding-left:20px;margin:8px 0}li{margin:8px 0}#people{list-style:none;padding:0}.row{display:flex;gap:8px}.row input{flex:1}.row button{margin-top:0}
 </style></head>
 <body><main id="mira-companion-root">
 <h1>Social Memory</h1><div id="status">Iniciando…</div><div id="ai-note" class="muted"></div>
 
-<div class="card"><h2>Agora</h2><div id="now"></div>
-<button id="listen" class="primary">Ouvir conversa</button><button id="next">Outra ideia</button><button id="save-convo">Salvar conversa</button>
-<label for="ctx">Contexto do encontro</label>
-<select id="ctx"><option value="geral">Geral</option><option value="trabalho">Trabalho</option><option value="evento">Evento / networking</option><option value="festa">Festa / social</option><option value="esporte">Esporte / academia</option></select>
-<h2 style="margin-top:14px">O que estou percebendo</h2><div id="live"></div></div>
+<div class="card"><h2>Com quem você vai se reunir?</h2>
+<div id="who"></div>
+<ol id="deck"></ol><button id="end" hidden>Trocar pessoas</button></div>
 
-<div class="card"><h2>Pessoas</h2>
-<div class="row"><input id="new-person-name" placeholder="Nome (opcional)"><button id="new-person">Pessoa nova</button></div>
-<label for="search">Buscar</label><input id="search" placeholder="Nome ou apelido">
+<div class="card"><h2>Pessoas e lembranças</h2>
+<div class="row"><input id="new-name" placeholder="Nome da pessoa"><button id="add-person" class="primary">Adicionar</button></div>
 <ul id="people"></ul></div>
 
-<div class="card" id="editor" hidden><h2>Editar pessoa</h2>
-<label for="e-name">Nome</label><input id="e-name">
-<label for="e-aliases">Apelidos (um por linha)</label><textarea id="e-aliases"></textarea>
-<label for="e-likes">Gosta de</label><textarea id="e-likes"></textarea>
-<label for="e-dislikes">Não curte / evitar</label><textarea id="e-dislikes"></textarea>
-<label for="e-facts">Fatos (trabalho, família, planos…)</label><textarea id="e-facts"></textarea>
-<label for="e-followups">Perguntar da próxima vez</label><textarea id="e-followups"></textarea>
-<button id="e-save" class="primary">Salvar</button><button id="e-cancel">Cancelar</button><button id="e-delete">Apagar pessoa</button>
-<h2 style="margin-top:14px">Conversas</h2><ul id="e-history"></ul></div>
+<div class="card" id="person" hidden>
+<div class="row"><input id="p-name" placeholder="Nome"><button id="p-close">Fechar</button></div>
+<label for="p-bday">Aniversário (opcional)</label><input id="p-bday" type="date">
+<button id="p-save">Salvar nome e aniversário</button>
+<h2 style="margin-top:16px">Nova lembrança</h2>
+<label for="m-kind">Tipo</label>
+<select id="m-kind"><option value="momento">Momento que vivemos juntos</option><option value="evento">Evento na vida da pessoa (viagem, prova, mudança…)</option><option value="gosto">Algo de que gosta (assunto)</option><option value="perguntar">Algo para perguntar</option><option value="nota">Nota / detalhe para lembrar</option></select>
+<label for="m-text">O que aconteceu / o que lembrar</label><textarea id="m-text"></textarea>
+<label for="m-when">Quando (opcional; para eventos futuros também)</label><input id="m-when" type="date">
+<button id="m-add" class="primary">Guardar lembrança</button>
+<h2 style="margin-top:16px">Lembranças <small>(em azul: como aparece nos óculos)</small></h2>
+<ul id="p-mems"></ul>
+<button id="p-delete">Apagar pessoa</button></div>
 
 <div class="card"><h2>Ajustes</h2>
-<label for="my-name">Seu nome (para não ser confundido com o da outra pessoa)</label><input id="my-name" autocomplete="off">
-<label for="mode">IA para ideias e resumos</label>
-<select id="mode"><option value="off">Desligada (regras simples, tudo offline)</option><option value="key">Chave da API Anthropic neste iPhone</option></select>
+<label for="mode">IA para escrever as lembranças de forma mais natural (opcional)</label>
+<select id="mode"><option value="off">Desligada (frases montadas no iPhone, tudo offline)</option><option value="key">Chave da API Anthropic neste iPhone</option></select>
 <div id="key-row" hidden><label for="key">Chave da API (sk-ant-…)</label><input id="key" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="sk-ant-...">
 <button id="paste" hidden>Colar chave</button><button id="save-key">Salvar</button><button id="test">Testar IA</button><button id="forget">Apagar chave</button><div id="key-msg"></div>
-<small>A chave fica só no armazenamento do app Mira neste iPhone e é enviada só para api.anthropic.com. Com a IA ligada, trechos da conversa e o que você anotou sobre a pessoa são enviados para gerar ideias e resumos.</small></div>
-<label><input id="keep" type="checkbox" style="width:auto"> Guardar a transcrição completa junto com o resumo (desligado: só o resumo é salvo)</label>
+<small>A chave fica só no armazenamento do app Mira neste iPhone e só é enviada para api.anthropic.com, junto com as lembranças das pessoas escolhidas no encontro.</small></div>
 <button id="export">Exportar backup</button><button id="import">Importar backup</button><button id="wipe">Apagar tudo</button>
 <textarea id="backup" hidden placeholder="Backup JSON"></textarea></div>
 
-<p class="muted"><small><b>Nos óculos:</b> deslize para trocar de seção (Puxe assunto · Gostos · Última vez · Agora) · toque = outra ideia · segure = ouvir / parar e salvar · toque duplo = menu Mira.
-<b>Por voz (enquanto ouve):</b> "Outra ideia", "Pessoa nova", "Falando com &lt;nome&gt;", "Salvar conversa".
-<b>Privacidade:</b> avise as pessoas quando estiver gravando a conversa; tudo fica neste iPhone.</small></p>
+<p class="muted"><small><b>Nos óculos:</b> ao abrir, escolha com quem vai se reunir (deslize para mover, toque para marcar, toque em Começar). Depois, deslize ou toque para passar as lembranças. No fim há "Anotar": toque para gravar uma lembrança por voz e toque de novo para salvar. Segure para trocar de pessoas. Toque duplo abre o menu do Mira.</small></p>
 </main>
 <!--SCRIPTS-->
 </body></html>

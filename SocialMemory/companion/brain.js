@@ -1,233 +1,193 @@
-/* Social Memory - pure logic (no DOM, no bridge): profiles, offline ideas,
- * AI request/response handling and the compact card shown on the glasses. */
+/* Social Memory - pure logic (no DOM, no bridge): people, memories, natural
+ * reminder phrases, the optional AI deck, and what the glasses receive. */
 (function (root) {
   'use strict';
   var MODEL = 'claude-opus-5-5';
+  var DAY = 86400000;
+  var MONTHS = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+  var KINDS = { momento: 'Momento juntos', evento: 'Evento na vida da pessoa', gosto: 'Gosta de', perguntar: 'Perguntar', nota: 'Nota' };
 
-  // ---------- text helpers ----------
+  // ---------- text ----------
   function norm(s) { return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim(); }
   function utf8len(s) { var n = 0; for (var i = 0; i < s.length; i++) { var c = s.charCodeAt(i); n += c < 0x80 ? 1 : c < 0x800 ? 2 : 3; } return n; }
-  /* The glasses font covers ASCII and Latin-1 accents; map the rest to ASCII. */
+  /* The glasses font covers ASCII and Latin-1 accents; `max` is in UTF-8 bytes. */
   function glassText(s, max) {
     s = String(s || '').replace(/[‘’‚]/g, "'").replace(/[“”„]/g, '"').replace(/[–—−]/g, '-')
-      .replace(/[•●·]/g, '-').replace(/…/g, '...').replace(/ /g, ' ').replace(/\r/g, '')
-      .normalize('NFC').replace(/[^\n\x20-\x7e -ÿ]/g, '');
-    // `max` is in UTF-8 bytes: the glasses keep fixed byte buffers per field.
+      .replace(/[•●]/g, '-').replace(/…/g, '...').replace(/ /g, ' ').replace(/\r/g, '')
+      .normalize('NFC').replace(/[^\n\x20-\x7e¡-ÿ]/g, '').replace(/[ \t]+/g, ' ').trim();
     if (max && utf8len(s) > max) {
-      while (s && utf8len(s) > max - 3) s = s.slice(0, Math.max(0, s.length - Math.max(1, Math.ceil((utf8len(s) - max + 3) / 2))));
+      while (s && utf8len(s) > max - 3) s = s.slice(0, -1);
       s = s.replace(/\s+\S*$/, '') + '...';
     }
     return s;
   }
-  function uniqPush(list, items, limit) {
-    list = Array.isArray(list) ? list.slice() : [];
-    (items || []).forEach(function (it) {
-      it = String(it || '').trim(); if (!it) return;
-      var n = norm(it);
-      if (!list.some(function (x) { return norm(x) === n; })) list.push(it);
-    });
-    return limit ? list.slice(-limit) : list;
+  function cap(s) { s = String(s || ''); return s.charAt(0).toUpperCase() + s.slice(1); }
+  function clean(s) { return String(s || '').trim().replace(/[.!?;,]+$/, ''); }
+  function lower1(s) { s = clean(s); return /^[A-ZÀ-Ý][a-zà-ÿ]/.test(s) && !/^[A-ZÀ-Ý][a-zà-ÿ]+\s+[A-ZÀ-Ý]/.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s; }
+  function names(list) { return list.length <= 1 ? (list[0] || '') : list.slice(0, -1).join(', ') + ' e ' + list[list.length - 1]; }
+
+  // ---------- dates ----------
+  function parseDate(s) { var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || '')); return m ? new Date(+m[1], +m[2] - 1, +m[3]).getTime() : null; }
+  function dayStart(t) { var d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); }
+  function daysFrom(ts, now) { return Math.round((dayStart(ts) - dayStart(now)) / DAY); }
+  function shortDate(ts) { var d = new Date(ts); return ('0' + d.getDate()).slice(-2) + '/' + ('0' + (d.getMonth() + 1)).slice(-2); }
+  /* "ontem", "semana passada", "em março", "daqui a 5 dias", "em 20/01" ... */
+  function relDate(ts, now) {
+    now = now || Date.now();
+    var d = daysFrom(ts, now), dt = new Date(ts), sameYear = dt.getFullYear() === new Date(now).getFullYear();
+    if (d === 0) return 'hoje'; if (d === -1) return 'ontem'; if (d === 1) return 'amanhã';
+    if (d < 0 && d >= -6) return 'há ' + (-d) + ' dias';
+    if (d < 0 && d >= -13) return 'semana passada';
+    if (d < 0 && d >= -45) return 'há ' + Math.round(-d / 7) + ' semanas';
+    if (d > 0 && d <= 6) return 'daqui a ' + d + ' dias';
+    if (d > 0 && d <= 45) return 'no dia ' + shortDate(ts);
+    var month = MONTHS[dt.getMonth()];
+    return 'em ' + month + (sameYear || d > 0 && d < 300 ? '' : ' de ' + dt.getFullYear());
   }
-  function relTime(ts, now) {
-    if (!ts) return '';
-    var d = Math.floor(((now || Date.now()) - ts) / 86400000);
-    if (d <= 0) return 'hoje'; if (d === 1) return 'ontem'; if (d < 30) return 'há ' + d + ' dias';
-    var m = Math.round(d / 30); if (m < 12) return 'há ' + m + (m === 1 ? ' mês' : ' meses');
+  function relSince(ts, now) {
+    var d = -daysFrom(ts, now || Date.now());
+    if (d <= 0) return 'hoje'; if (d === 1) return 'ontem'; if (d < 14) return 'há ' + d + ' dias';
+    if (d < 60) return 'há ' + Math.round(d / 7) + ' semanas';
+    if (d < 365) return 'há ' + Math.round(d / 30) + ' meses';
     var y = Math.round(d / 365); return 'há ' + y + (y === 1 ? ' ano' : ' anos');
   }
-  function shortDate(ts) { var d = new Date(ts); return ('0' + d.getDate()).slice(-2) + '/' + ('0' + (d.getMonth() + 1)).slice(-2) + '/' + d.getFullYear(); }
+  /* Next occurrence of an "MM-DD" or "YYYY-MM-DD" birthday, -365..+365 days from today. */
+  function birthdayDays(bday, now) {
+    var m = /(\d{2})-(\d{2})$/.exec(String(bday || '')); if (!m) return null;
+    now = now || Date.now(); var y = new Date(now).getFullYear(), best = null;
+    [y - 1, y, y + 1].forEach(function (yy) { var d = daysFrom(new Date(yy, +m[1] - 1, +m[2]).getTime(), now); if (best === null || Math.abs(d) < Math.abs(best)) best = d; });
+    return best;
+  }
 
   // ---------- people ----------
-  function newPerson(name) {
-    return { id: 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: String(name || '').trim(),
-      aliases: [], likes: [], dislikes: [], facts: [], followups: [], convos: [], created: Date.now() };
-  }
-  function findPerson(people, name) {
-    var n = norm(name); if (!n) return null;
-    var first = n.split(/\s+/)[0];
-    return (people || []).find(function (p) {
-      var names = [p.name].concat(p.aliases || []).map(norm);
-      return names.indexOf(n) >= 0 || names.some(function (x) { return x && (x.split(/\s+/)[0] === first) && first.length > 2; });
-    }) || null;
-  }
-  /* Introductions heard in the transcript ("meu nome é Ana", "I'm Ana"). */
-  var NAME_RX = [
-    /\b[Mm]eu nome (?:é|e)\s+([A-ZÀ-Ý][\wÀ-ÿ'-]+(?:\s+[A-ZÀ-Ý][\wÀ-ÿ'-]+)?)/,
-    /\b(?:[Ee]u )?[Mm]e chamo\s+([A-ZÀ-Ý][\wÀ-ÿ'-]+(?:\s+[A-ZÀ-Ý][\wÀ-ÿ'-]+)?)/,
-    /\b[Pp]ode me chamar de\s+([A-ZÀ-Ý][\wÀ-ÿ'-]+)/,
-    /\b[Mm]y name is\s+([A-Z][\w'-]+(?:\s+[A-Z][\w'-]+)?)/,
-    /\b(?:I'm|I am)\s+([A-Z][a-z'-]{2,})\b/
-  ];
-  var NOT_NAMES = ['brasileiro', 'brasileira', 'casado', 'casada', 'solteiro', 'solteira', 'engenheiro', 'engenheira', 'medico', 'medica', 'advogado', 'advogada', 'sure', 'fine', 'good', 'here', 'from', 'not', 'sorry', 'just', 'going', 'happy', 'glad', 'really'];
-  function detectNames(text) {
-    var out = [];
-    NAME_RX.forEach(function (rx) {
-      var g = new RegExp(rx.source, rx.flags.indexOf('g') >= 0 ? rx.flags : rx.flags + 'g'), m;
-      while ((m = g.exec(String(text || '')))) {
-        var name = m[1].trim().replace(/[.,!?]+$/, '');
-        name = name.charAt(0).toUpperCase() + name.slice(1);
-        if (NOT_NAMES.indexOf(norm(name.split(' ')[0])) < 0) out.push(name);
-      }
+  function uid(p) { return p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+  function newPerson(name) { return { id: uid('p'), name: String(name || '').trim(), birthday: '', memories: [], meetings: [], created: Date.now() }; }
+  function newMemory(kind, text, when) { return { id: uid('m'), kind: KINDS[kind] ? kind : 'nota', text: String(text || '').trim(), when: when || '', at: Date.now() }; }
+  /* The previous Social Memory version stored likes/facts/followups/convos. */
+  function migrateV1(people) {
+    return (people || []).map(function (o) {
+      var p = newPerson(o.name); p.id = o.id || p.id; p.created = o.created || p.created;
+      (o.likes || []).forEach(function (t) { p.memories.push(newMemory('gosto', t)); });
+      (o.facts || []).forEach(function (t) { p.memories.push(newMemory('nota', t)); });
+      (o.followups || []).forEach(function (t) { p.memories.push(newMemory('perguntar', t)); });
+      (o.convos || []).forEach(function (c) {
+        var d = new Date(c.at), iso = d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+        if (c.summary) p.memories.push(newMemory('momento', 'conversamos sobre ' + lower1(c.summary), iso));
+        p.meetings.push(c.at);
+      });
+      return p;
     });
+  }
+
+  // ---------- natural reminders (offline) ----------
+  function pick(list, seed) { return list[Math.abs(seed) % list.length]; }
+  function hash(s) { var h = 2166136261; s = String(s); for (var i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h | 0; }
+  /* One card per memory, phrased the way a friend would whisper it. Returns
+   * {label, text, score}: higher score = more useful to bring up today. */
+  function phrase(person, m, now) {
+    var n = person.name || 'a pessoa', t = clean(m.text), tl = lower1(m.text), seed = hash(m.id), when = parseDate(m.when);
+    var d = when != null ? daysFrom(when, now) : null, rel = when != null ? relDate(when, now) : '';
+    if (!t) return null;
+    switch (m.kind) {
+      case 'momento':
+        if (when == null) return { label: 'Lembre-se', score: 40, text: pick(['Lembra de quando ' + tl + '? Pode render uma boa conversa.', 'Puxe a lembrança: ' + tl + '.'], seed) };
+        return { label: 'Lembre-se', score: 45 + (d > -60 ? 10 : 0), text: 'Lembra de quando ' + tl + '? Foi ' + rel + '.' };
+      case 'evento':
+        if (when == null) return { label: 'Pergunte', score: 55, text: 'Pergunte a ' + n + ' sobre ' + tl + '.' };
+        if (d < 0 && d >= -60) return { label: 'Pergunte', score: 90 - Math.min(30, -d / 2), text: n + ' ia ' + tl + ' ' + rel + '. Pergunte como foi!' };
+        if (d >= 0 && d <= 60) return { label: 'Pergunte', score: 88 - Math.min(30, d / 2), text: pick([n + ' vai ' + tl + ' ' + rel + '. Pergunte se já está tudo pronto.', 'Daqui a pouco: ' + n + ' vai ' + tl + ' ' + rel + '. Mostre que você lembrou!'], seed) };
+        if (d < 0) return { label: 'Lembre-se', score: 35, text: cap(rel) + ', ' + n + ' foi ' + tl + '. Ainda dá assunto?' };
+        return { label: 'Pergunte', score: 50, text: n + ' tem planos de ' + tl + ' ' + rel + '. Pergunte como estão os preparativos.' };
+      case 'gosto':
+        return { label: 'Assunto', score: 38, text: pick([n + ' curte ' + tl + '. Ótimo assunto se a conversa esfriar.', 'Se faltar assunto: ' + tl + '. ' + n + ' adora.', 'Tem novidade sobre ' + tl + '? É algo de que ' + n + ' gosta.'], seed) };
+      case 'perguntar':
+        // "se ela conseguiu o apartamento" / "como está o pai" read naturally after "Pergunte a Ana".
+        if (/^(se|como|o que|quando|onde|por que|porque|qual|quais|quem|quanto)\b/i.test(norm(t))) return { label: 'Pergunte', score: 75, text: 'Pergunte a ' + n + ' ' + tl + '.' };
+        return { label: 'Pergunte', score: 75, text: /\?$/.test(m.text.trim()) ? 'Não esqueça de perguntar a ' + n + ': ' + m.text.trim() : 'Não esqueça de perguntar a ' + n + ' sobre ' + tl + '.' };
+      default:
+        return { label: 'Lembre-se', score: 30 + (when != null && Math.abs(d) < 30 ? 20 : 0), text: 'Sobre ' + n + ': ' + tl + (rel ? ' (' + rel + ')' : '') + '.' };
+    }
+  }
+  function offlineCards(person, now) {
+    now = now || Date.now();
+    var n = person.name || 'a pessoa', cards = [];
+    var b = birthdayDays(person.birthday, now);
+    if (b !== null && b >= -10 && b <= 20) cards.push({ label: 'Data especial', score: 100, text: b === 0 ? 'Hoje é aniversário de ' + n + '! Comece com os parabéns.' :
+      b < 0 ? 'O aniversário de ' + n + ' foi ' + relDate(now + b * DAY, now) + '. Dê parabéns atrasado!' : (b === 1 ? 'Amanhã é aniversário de ' + n + '. Vale comentar!' : 'O aniversário de ' + n + ' é dia ' + shortDate(now + b * DAY) + ', daqui a ' + b + ' dias. Vale comentar!') });
+    var meets = (person.meetings || []).filter(function (t) { return daysFrom(t, now) < 0; });
+    if (meets.length) cards.push({ label: 'Contexto', score: 60, text: 'Vocês se viram pela última vez ' + relSince(meets[meets.length - 1], now) + '.' });
+    (person.memories || []).forEach(function (m) { var c = phrase(person, m, now); if (c) cards.push(c); });
+    cards.sort(function (a, c) { return c.score - a.score; });
+    if (!(person.memories || []).length) cards.push({ label: 'Dica', score: 0, text: 'Ainda não há lembranças de ' + n + '. Depois do encontro, anote algo para a próxima vez.' });
+    return cards.slice(0, 10).map(function (c) { return { who: person.name, label: c.label, text: c.text }; });
+  }
+  /* Several people: interleave their best cards. */
+  function interleave(lists, max) {
+    var out = [], i = 0;
+    while (out.length < max && lists.some(function (l) { return i < l.length; })) { lists.forEach(function (l) { if (i < l.length && out.length < max) out.push(l[i]); }); i++; }
     return out;
   }
 
-  // ---------- offline topics and ideas ----------
-  var STOP = ('a o os as um uma uns umas de da do das dos em no na nos nas por para pra pro com sem que se nao não sim mas ou e é era foi ser estar está estou tá ta ele ela eles elas eu você voce vocês a gente nós nos me te lhe isso isto aquilo esse essa este esta aquele aquela muito muita muitos pouco mais menos já ja ainda também tambem bem então entao aí ai lá la aqui ali quando como onde porque porquê qual quais quem tudo nada coisa coisas tipo assim né ne então gente vai vou vamos fazer faz fiz tem tenho tinha ter acho achei sei saber pode posso olha cara mesmo sobre depois antes agora hoje ontem amanhã dia dias ano anos vez vezes the and you that this with have what for are was but not they your from just like about there would really know think going yeah okay right well some them then very much were been here when been also into because'.split(/\s+/));
-  function offlineTopics(text, limit) {
-    var counts = {}, order = [], shown = {};
-    String(text || '').toLowerCase().split(/[^a-z0-9\u00c0-\u00ff-]+/).forEach(function (raw) {
-      var w = norm(raw);
-      if (w.length < 5 || STOP.indexOf(w) >= 0 || /^\d+$/.test(w)) return;
-      if (!counts[w]) { order.push(w); shown[w] = raw; }
-      counts[w] = (counts[w] || 0) + 1;
-    });
-    return order.filter(function (w) { return counts[w] >= 2; }).sort(function (a, b) { return counts[b] - counts[a]; })
-      .slice(0, limit || 4).map(function (w) { return shown[w]; });
-  }
-  var ICEBREAKERS = {
-    geral: ['O que tem ocupado mais o seu tempo ultimamente?', 'Qual foi a melhor parte da sua semana até agora?', 'Tem algum projeto pessoal que te empolga no momento?', 'Viu alguma série, filme ou livro bom recentemente?', 'Você é daqui mesmo? O que mais gosta da cidade?'],
-    trabalho: ['Em que você está trabalhando agora que mais te anima?', 'Como você chegou na sua área?', 'Qual parte do seu trabalho as pessoas costumam não entender?', 'Tem alguma ferramenta ou hábito que mudou seu jeito de trabalhar?'],
-    evento: ['O que te trouxe a este evento?', 'Qual palestra ou conversa mais te marcou até agora?', 'Você conhece mais alguém por aqui?', 'Já veio em outras edições? O que mudou?'],
-    festa: ['De onde você conhece o anfitrião?', 'Qual seria seu plano ideal para um fim de semana livre?', 'Tem alguma viagem marcada ou sonhada?', 'Qual a melhor comida que você comeu nos últimos tempos?'],
-    esporte: ['Há quanto tempo você treina?', 'Qual o seu objetivo atual no treino?', 'Pratica algum outro esporte?', 'Tem alguma prova ou competição em vista?']
-  };
-  function offlineIdeas(person, ctx, liveTopics) {
-    var ideas = [];
-    (liveTopics || []).slice(0, 2).forEach(function (t) { ideas.push({ text: 'Aprofunde em "' + t + '": o que mais te atrai nisso?', why: 'assunto que apareceu agora na conversa' }); });
-    if (person && (person.convos || []).length) {
-      (person.followups || []).slice(-3).reverse().forEach(function (f) { ideas.push({ text: 'Pergunte: ' + f, why: 'ficou pendente da última conversa' }); });
-      var last = person.convos[person.convos.length - 1];
-      (last.topics || []).slice(0, 2).forEach(function (t) { ideas.push({ text: 'Retome: como andam as coisas com ' + t + '?', why: 'vocês falaram disso ' + relTime(last.at) }); });
-      (person.likes || []).slice(-3).forEach(function (l) { ideas.push({ text: 'Novidades sobre ' + l + '?', why: 'é algo que ' + (person.name || 'a pessoa') + ' gosta' }); });
-    } else if (person && (person.likes || []).length) {
-      (person.likes || []).slice(-3).forEach(function (l) { ideas.push({ text: 'Puxe o assunto ' + l, why: 'você anotou que gosta disso' }); });
-    }
-    (ICEBREAKERS[ctx] || ICEBREAKERS.geral).forEach(function (t) { ideas.push({ text: t, why: person && person.convos && person.convos.length ? 'pergunta aberta' : 'quebra-gelo para ' + (ctx || 'geral') }); });
-    var seen = {};
-    return ideas.filter(function (i) { var k = norm(i.text); if (seen[k]) return false; seen[k] = 1; return true; }).slice(0, 8);
-  }
-
-  // ---------- AI ----------
-  var LIST = { type: 'array', items: { type: 'string' } };
-  var LIVE_SCHEMA = { type: 'object', additionalProperties: false, required: ['ideas', 'live_topics', 'learned', 'name_heard'], properties: {
-    ideas: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['text', 'why'], properties: { text: { type: 'string' }, why: { type: 'string' } } } },
-    live_topics: LIST,
-    learned: { type: 'object', additionalProperties: false, required: ['likes', 'dislikes', 'facts', 'followups'], properties: { likes: LIST, dislikes: LIST, facts: LIST, followups: LIST } },
-    name_heard: { type: 'string' } } };
-  var SUMMARY_SCHEMA = { type: 'object', additionalProperties: false, required: ['summary', 'topics', 'likes', 'dislikes', 'facts', 'followups'], properties: {
-    summary: { type: 'string' }, topics: LIST, likes: LIST, dislikes: LIST, facts: LIST, followups: LIST } };
+  // ---------- optional AI deck ----------
+  var DECK_SCHEMA = { type: 'object', additionalProperties: false, required: ['cards'], properties: { cards: { type: 'array', items: {
+    type: 'object', additionalProperties: false, required: ['who', 'label', 'text'], properties: {
+      who: { type: 'string' }, label: { type: 'string', enum: ['Lembre-se', 'Pergunte', 'Assunto', 'Data especial', 'Contexto'] }, text: { type: 'string' } } } } } };
   var SYSTEM = [
-    'You are a discreet social memory assistant shown on the user\'s smart glasses during a face-to-face conversation.',
-    'You receive what the user remembers about the other person (may be empty for someone new) and a live speech transcript.',
-    'The transcript mixes the user and the other person with NO speaker labels and contains recognition errors; infer carefully who said what, and when unsure do not attribute it to the other person.',
-    'ideas: 3 to 5 natural, open-ended things the user could say or ask next. Build on what is being discussed now and on the remembered history (follow up on pending items, likes, last topics). For a new person, start with light context-appropriate icebreakers and adapt them to what the transcript reveals. Never suggest something the person dislikes. Each text under 90 characters, written as the user would say it; why under 60 characters.',
-    'live_topics: 1 to 4 short labels (1-3 words) for what the conversation is about right now.',
-    'learned: only clear, new facts about the OTHER person (likes, dislikes, facts like job/family/plans, followups = things worth asking about next time). Never record or infer sensitive data (health, religion, politics, sexuality, finances, ethnicity) unless the person volunteered it and it is clearly socially relevant; prefer omitting it.',
-    'name_heard: the other person\'s name if they clearly introduced themselves, else an empty string. Ignore the user\'s own name.',
-    'Write everything in Brazilian Portuguese unless the conversation is clearly in another language. Plain text, no emoji.'
+    'You prepare discreet reminder cards that appear one at a time on the user\'s smart glasses while they meet people they know.',
+    'Use ONLY the memories provided. Never invent events, dates, names or details. If something is unclear, leave it out.',
+    'Write each card the way a close friend would whisper it: warm, natural, specific, in Brazilian Portuguese, e.g. "A Ana ia viajar para Lisboa em novembro. Pergunte como foi!" or "Lembra do churrasco na casa do Bruno em março? Ele fez aquela costela."',
+    'Prioritise what is most useful to bring up today: birthdays near today, recent or upcoming events in the person\'s life (ask how it went / how the preparations are going), pending questions, shared moments worth recalling, then interests that make good conversation topics.',
+    'Turn dates into natural relative expressions using TODAY (ontem, semana passada, em março, daqui a 5 dias). Do not repeat the same memory twice. Avoid sensitive topics (health, money, politics, religion) unless the memory makes clear it is welcome.',
+    'who = the exact person name. label = Lembre-se | Pergunte | Assunto | Data especial | Contexto. text under 150 characters, plain text, no emoji. 4 to 8 cards per person, best first.'
   ].join('\n');
-  var SUMMARY_SYSTEM = [
-    'You update a private social memory after a conversation. Inputs: what was already known about the other person and the conversation transcript (mixed speakers, no labels, recognition errors).',
-    'summary: 1-2 sentences of what was talked about (under 220 characters). topics: 2-5 short labels.',
-    'likes, dislikes, facts: only NEW, clear information about the other person, not about the user. followups: things worth asking next time (plans, pending events, problems they mentioned).',
-    'Do not record sensitive data (health, religion, politics, sexuality, finances, ethnicity) unless clearly volunteered and socially relevant. Each item under 80 characters. Brazilian Portuguese unless the conversation is in another language. Plain text.'
-  ].join('\n');
-  function profileText(person, myName) {
-    if (!person) return 'OTHER PERSON: unknown / new' + (myName ? '\nUSER\'S OWN NAME (not the other person): ' + myName : '');
-    var p = person, lines = ['OTHER PERSON: ' + (p.name || '(name unknown yet)') + ((p.aliases || []).length ? ' (also: ' + p.aliases.join(', ') + ')' : '')];
-    if (myName) lines.push('USER\'S OWN NAME (not the other person): ' + myName);
-    if ((p.likes || []).length) lines.push('Likes: ' + p.likes.join('; '));
-    if ((p.dislikes || []).length) lines.push('Dislikes: ' + p.dislikes.join('; '));
-    if ((p.facts || []).length) lines.push('Facts: ' + p.facts.join('; '));
-    if ((p.followups || []).length) lines.push('Pending to ask about: ' + p.followups.join('; '));
-    (p.convos || []).slice(-5).forEach(function (c) { lines.push('Conversation ' + shortDate(c.at) + ': ' + (c.summary || '') + (c.topics && c.topics.length ? ' [topics: ' + c.topics.join(', ') + ']' : '')); });
-    if (lines.length === 1 + (myName ? 1 : 0)) lines.push('(nothing remembered yet: treat as a new acquaintance)');
+  function personText(p, now) {
+    var lines = ['PERSON: ' + p.name + (p.birthday ? ' (birthday ' + p.birthday.slice(-5) + ')' : '')];
+    if ((p.meetings || []).length) lines.push('Last met: ' + new Date(p.meetings[p.meetings.length - 1]).toISOString().slice(0, 10));
+    (p.memories || []).slice(-60).forEach(function (m) { lines.push('- [' + (KINDS[m.kind] || m.kind) + (m.when ? ', ' + m.when : '') + '] ' + m.text); });
+    if (!(p.memories || []).length) lines.push('- (no memories yet)');
     return lines.join('\n');
   }
-  function liveRequest(person, transcript, ctx, myName) {
-    var user = profileText(person, myName) + '\n\nSETTING: ' + (ctx || 'geral') + '\nLOCAL TIME: ' + new Date().toLocaleString('pt-BR') +
-      '\n\nTRANSCRIPT SO FAR (most recent last):\n' + (String(transcript || '').slice(-4000) || '(conversation has not started)');
-    return { model: MODEL, max_tokens: 4000, fallbacks: 'default', output_config: { effort: 'low', format: { type: 'json_schema', schema: LIVE_SCHEMA } },
-      system: SYSTEM, messages: [{ role: 'user', content: user }] };
+  function deckRequest(people, now) {
+    now = now || Date.now();
+    var d = new Date(now), today = d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+    return { model: MODEL, max_tokens: 8000, fallbacks: 'default', output_config: { effort: 'medium', format: { type: 'json_schema', schema: DECK_SCHEMA } },
+      system: SYSTEM, messages: [{ role: 'user', content: 'TODAY: ' + today + ' (' + d.toLocaleDateString('pt-BR', { weekday: 'long' }) + ')\n\n' + people.map(function (p) { return personText(p, now); }).join('\n\n') }] };
   }
-  function summaryRequest(person, transcript, myName) {
-    var user = profileText(person, myName) + '\n\nTRANSCRIPT:\n' + String(transcript || '').slice(-24000);
-    return { model: MODEL, max_tokens: 6000, fallbacks: 'default', output_config: { effort: 'medium', format: { type: 'json_schema', schema: SUMMARY_SCHEMA } },
-      system: SUMMARY_SYSTEM, messages: [{ role: 'user', content: user }] };
-  }
+  function deckKey(people) { return hash(people.map(function (p) { return p.id + ':' + p.birthday + ':' + JSON.stringify(p.memories) + ':' + (p.meetings || []).slice(-1); }).join('|') + new Date().toDateString()); }
   function parseMessage(msg) {
     if (!msg || !Array.isArray(msg.content)) throw new Error('resposta inválida da IA');
     if (msg.stop_reason === 'refusal') throw new Error('a IA recusou a solicitação');
     if (msg.stop_reason === 'max_tokens') throw new Error('resposta da IA truncada');
     return JSON.parse(msg.content.filter(function (b) { return b.type === 'text'; }).map(function (b) { return b.text; }).join(''));
   }
-  function strs(a, n) { return (Array.isArray(a) ? a : []).map(function (x) { return String(x || '').trim(); }).filter(Boolean).slice(0, n || 8); }
-  function cleanLive(r) {
-    r = r || {}; var l = r.learned || {};
-    return { ideas: (Array.isArray(r.ideas) ? r.ideas : []).map(function (i) { return { text: String(i && i.text || '').trim(), why: String(i && i.why || '').trim() }; }).filter(function (i) { return i.text; }).slice(0, 6),
-      live_topics: strs(r.live_topics, 4), learned: { likes: strs(l.likes), dislikes: strs(l.dislikes), facts: strs(l.facts), followups: strs(l.followups) },
-      name_heard: String(r.name_heard || '').trim() };
-  }
-  function cleanSummary(r) {
-    r = r || {};
-    return { summary: String(r.summary || '').trim(), topics: strs(r.topics, 6), likes: strs(r.likes), dislikes: strs(r.dislikes), facts: strs(r.facts), followups: strs(r.followups) };
-  }
-  function mergeLearned(person, l) {
-    if (!person || !l) return person;
-    person.likes = uniqPush(person.likes, l.likes, 30);
-    person.dislikes = uniqPush(person.dislikes, l.dislikes, 20);
-    person.facts = uniqPush(person.facts, l.facts, 30);
-    if (l.followups && l.followups.length) person.followups = uniqPush(person.followups, l.followups, 10);
-    return person;
+  function cleanDeck(r, people) {
+    var valid = people.map(function (p) { return p.name; });
+    return (r && Array.isArray(r.cards) ? r.cards : []).map(function (c) {
+      var who = valid.find(function (n) { return norm(n) === norm(c && c.who); }) || (valid.length === 1 && !String(c && c.who || '').trim() ? valid[0] : '');
+      return { who: who, label: String(c && c.label || 'Lembre-se'), text: String(c && c.text || '').trim() };
+    }).filter(function (c) { return c.text && c.who; }).slice(0, 12);
   }
 
-  // ---------- glasses card ----------
-  function bullets(items, max) { return (items || []).slice(0, max || 4).map(function (x) { return '- ' + x; }).join('\n'); }
-  function buildCard(s) {
-    var p = s.person, known = !!(p && (p.convos || []).length), pages = [];
-    var idea = (s.ideas || [])[s.ideaIdx || 0];
-    var ideaBody = idea ? idea.text + (idea.why ? '\n\nPor que: ' + idea.why : '') + '\n\n(' + ((s.ideaIdx || 0) + 1) + '/' + s.ideas.length + ')' : 'Preparando ideias...';
-    var learned = s.learned || {};
-    var nowLines = [];
-    if ((s.liveTopics || []).length) nowLines.push('Assuntos: ' + s.liveTopics.join(', '));
-    if ((learned.likes || []).length) nowLines.push('Gosta: ' + learned.likes.slice(-3).join(', '));
-    if ((learned.facts || []).length) nowLines.push('Soube agora: ' + learned.facts.slice(-3).join('; '));
-    if ((learned.followups || []).length) nowLines.push('Para perguntar depois: ' + learned.followups.slice(-2).join('; '));
-    var nowBody = nowLines.join('\n') || (s.listening ? 'Ouvindo... os assuntos aparecem aqui.' : 'Segure o toque para ouvir a conversa.');
-    if (known) {
-      pages.push(['Puxe assunto', ideaBody]);
-      var likes = [];
-      if ((p.likes || []).length) likes.push('Gosta: ' + p.likes.slice(-6).join(', '));
-      if ((p.dislikes || []).length) likes.push('Evite: ' + p.dislikes.slice(-4).join(', '));
-      if ((p.facts || []).length) likes.push('Sobre: ' + p.facts.slice(-4).join('; '));
-      pages.push(['Gostos', likes.join('\n') || 'Nada anotado ainda.']);
-      var last = p.convos[p.convos.length - 1];
-      var lastBody = shortDate(last.at) + ' (' + relTime(last.at) + ')' + (last.summary ? ': ' + last.summary : '') +
-        ((last.topics || []).length ? '\nAssuntos: ' + last.topics.join(', ') : '') + ((p.followups || []).length ? '\nPergunte: ' + p.followups.slice(-3).join('; ') : '');
-      pages.push(['Última vez', lastBody]);
-      pages.push(['Agora', nowBody]);
-    } else {
-      pages.push([p && (p.likes || []).length ? 'Puxe assunto' : 'Quebra-gelo', ideaBody]);
-      pages.push(['Agora', nowBody]);
-      var tips = (p && ((p.likes || []).length || (p.facts || []).length)) ? bullets([].concat(p.likes || [], p.facts || []), 5)
-        : '- Repita o nome da pessoa ao cumprimentar\n- Faça perguntas abertas e escute\n- Ache algo em comum e aprofunde';
-      pages.push([p && (p.likes || []).length ? 'Gostos' : 'Dicas', tips]);
-    }
-    var sub;
-    if (s.message) sub = s.message;
-    else if (known) sub = p.convos.length + (p.convos.length === 1 ? ' conversa' : ' conversas') + ' - última ' + relTime(p.convos[p.convos.length - 1].at);
-    else sub = 'Primeiro encontro - ' + (s.ctx || 'geral') + (s.ai ? '' : ' - IA desligada');
-    var card = { type: 'card', who: glassText((p && p.name) || 'Pessoa nova', 40), sub: glassText(sub, 90),
-      live: s.listening ? glassText('Agora: ' + ((s.liveTopics || []).join(', ') || 'ouvindo...'), 120) : '',
-      listening: s.listening ? 1 : 0, n: pages.length, rev: s.rev || 0 };
-    if (s.focus != null) card.focus = s.focus;
-    pages.forEach(function (pg, i) { card['t' + i] = glassText(pg[0], 20); card['b' + i] = glassText(pg[1], 520); });
-    return card;
+  // ---------- glasses messages ----------
+  function pickMessage(people, rev) {
+    var msg = { type: 'pick', rev: rev, n: Math.min(people.length, 20) };
+    people.slice(0, 20).forEach(function (p, i) { msg['p' + i] = glassText(p.name || '(sem nome)', 30); });
+    return msg;
+  }
+  /* cards + one "anotar" action per person at the end of the deck. */
+  function deckMessage(o) {
+    var people = o.people, title = names(people.map(function (p) { return p.name; }));
+    var cards = (o.cards || []).slice(0, 12 - people.length);
+    var msg = { type: 'deck', did: o.did, title: glassText(title, 60), status: glassText(o.status || '', 100), live: glassText(o.live || '', 190), rec: o.rec ? 1 : 0 };
+    var all = cards.map(function (c) { return { k: (people.length > 1 ? c.who + ' - ' : '') + c.label, c: c.text, a: -1 }; });
+    people.forEach(function (p, i) { all.push({ k: 'Anotar', c: 'Guardar uma lembrança sobre ' + p.name + ' por voz.', a: i }); });
+    msg.n = all.length;
+    all.forEach(function (c, i) { msg['k' + i] = glassText(c.k, 22); msg['c' + i] = glassText(c.c, 180); msg['a' + i] = c.a; });
+    return msg;
   }
 
-  root.SMBrain = { MODEL: MODEL, norm: norm, glassText: glassText, uniqPush: uniqPush, relTime: relTime, shortDate: shortDate, newPerson: newPerson,
-    findPerson: findPerson, detectNames: detectNames, offlineTopics: offlineTopics, offlineIdeas: offlineIdeas, ICEBREAKERS: ICEBREAKERS,
-    liveRequest: liveRequest, summaryRequest: summaryRequest, parseMessage: parseMessage, cleanLive: cleanLive, cleanSummary: cleanSummary,
-    mergeLearned: mergeLearned, buildCard: buildCard, profileText: profileText };
+  root.SMBrain = { MODEL: MODEL, KINDS: KINDS, norm: norm, glassText: glassText, relDate: relDate, relSince: relSince, birthdayDays: birthdayDays,
+    parseDate: parseDate, newPerson: newPerson, newMemory: newMemory, migrateV1: migrateV1, phrase: phrase, offlineCards: offlineCards,
+    interleave: interleave, deckRequest: deckRequest, deckKey: deckKey, parseMessage: parseMessage, cleanDeck: cleanDeck,
+    pickMessage: pickMessage, deckMessage: deckMessage, names: names };
 })(typeof window !== 'undefined' ? window : globalThis);
